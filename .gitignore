@@ -2,9 +2,18 @@
 /build/
 /CMakeUserPresets.json
 
+# Python 上位机（虚拟环境、缓存、默认记录/测试产物）
+/.venv/
+__pycache__/
+*.py[cod]
+/host/recordings/
+/host/tests/artifacts/
+
 # 主机端测试产物（若直接在 tests/host 下编译）
 /tests/host/test_pendulum
 /tests/host/test_pendulum.exe
+/tests/host/test_telemetry
+/tests/host/test_telemetry.exe
 
 # 原始参考工程的编译中间产物/本机 Keil GUI 状态（本地保留，不入库）
 /reference/15-倒立摆/Objects/

@@ -3,44 +3,52 @@
 ## 1. 总体架构
 
 ```text
-                         ┌──────────────────────────────┐
-TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
-  TIM1_UP_IRQHandler ───▶ │ → HAL_TIM_IRQHandler(&htim1)  │
-                         │ → Timer.c 回调                │
-                         │ → Pendulum_Update1ms()        │
-                         │ → State_Update1ms()           │
-                         └──────────────┬───────────────┘
-                                        │
-       ┌────────────────────────────────┼────────────────────────────────┐
-       ▼                                ▼                                ▼
+                         ┌─────────────────────────────────────────────┐
+TIM1 更新中断 (1ms, prio 0)│ Core/Src/stm32f1xx_it.c                    │
+  TIM1_UP_IRQHandler ───▶│ → HAL_TIM_IRQHandler(&htim1)                │
+                         │ → Timer.c 回调                              │
+                         │ → Pendulum_Update1ms()   控制/安全/PID      │
+                         │ → State_Update1ms()      四维状态           │
+                         │ → Telemetry_Task1ms()    每5ms 入环(仅内存) │
+                         └──────────────────┬──────────────────────────┘
+                                            │
+       ┌────────────────────────────────────┼────────────────────────────────┐
+       ▼                                    ▼                                ▼
   Key_Tick()                  AD_GetValueChecked(&angle)         Encoder_Get()
   (20ms 扫描/松手触发)          (ADC1_IN8, 有界轮询)              (TIM3 增量)
-                                        │
-                                        ▼
-                        Angle / Speed / Location(int32_t)
-                                        │
-                     安全判断：ADC 有效 且 1510 < Angle < 2510 ?
-                         │ 否                                  │ 是
-                         ▼                                     ▼
-                   立即停机、清 PID                    每 5ms: 角度环 PID
-                   历史、LED 灭                        → Motor_SetPWM()
-                                                       每 50ms: 位置环 PID
-                                                       → AnglePID.Target 修正
-主循环 (main)                                         USART1 中断 (prio 1)
-  Key_GetNum()                                         USART1_IRQHandler
-    K1 → Pendulum_ToggleRun()                            → HAL_UART_IRQHandler
-    K2/K3 → Pendulum_TargetPositionStep()                   → Serial 回调（仅置标志/重 arm）
-  Pendulum_GetSnapshot() → OLED 显示（软件 I2C，全在主循环）
-  可选：RP_GetValue() 调参（默认编译关闭）
+                                       │
+                                       ▼
+                       Angle / Speed / Location(int32_t)
+                                       │
+                    安全判断：ADC 有效 且 1510 < Angle < 2510 ?
+                        │ 否                                  │ 是
+                        ▼                                     ▼
+                  立即停机、清 PID                    每 5ms: 角度环 PID
+                  历史、LED 灭                        → Motor_SetPWM()
+                                                      每 50ms: 位置环 PID
+                                                      → AnglePID.Target 修正
+                                       │
+                                       ▼（同拍只读快照）
+                     State_GetSnapshot / Pendulum_GetSnapshot /
+                     Motor_GetAppliedPWM → 编码 42B + CRC → 4096B 环
+                                       │
+主循环 (main)                          ▼
+  Telemetry_Process() ── 取 ≤128B → HAL_UART_Transmit_IT()（立即返回）
+  Key_GetNum()                         ▲
+    K1 → Pendulum_ToggleRun()          │ TX 完成回调链式续发
+    K2/K3 → Pendulum_TargetPositionStep()  USART1 中断 (prio 1)
+  Pendulum_GetSnapshot() → OLED 显示    USART1_IRQHandler → HAL_UART_IRQHandler
+  可选：RP_GetValue() 调参（默认关闭）    → HAL_UART_TxCpltCallback → Telemetry_Process()
+                                        （不启用接收中断；无下行命令）
 ```
 
 ## 2. 文件与职责
 
 | 目录 | 文件 | 主要接口 | 职责 |
 |---|---|---|---|
-| `other/Pendulum` | `Pendulum.c/.h`、`Pendulum_Config.h` | `Pendulum_Init`、`Pendulum_Update1ms`、`Pendulum_ToggleRun`、`Pendulum_TargetPositionStep`、`Pendulum_GetSnapshot`、`Pendulum_Set*Tunings` | 倒立摆状态机、串级 PID、安全停机、显示快照；集中参数配置 |
+| `other/Pendulum` | `Pendulum.c/.h`、`Pendulum_Config.h` | `Pendulum_Init`、`Pendulum_Update1ms`、`Pendulum_ToggleRun`、`Pendulum_TargetPositionStep`、`Pendulum_GetSnapshot`、`Pendulum_Set*Tunings` | 倒立摆状态机、串级 PID、安全停机、显示快照；集中参数配置；第三阶段快照末尾增加只读遥测诊断标志（不参与控制） |
 | `other/PID` | `PID.c/.h` | `PID_Update`、`PID_Reset` | 原始位置式 PID；`PID_Reset` 为安全扩展 |
-| `other/Motor` | `Motor.c/.h` | `Motor_Init`、`Motor_SetPWM`、**`Motor_Stop`（新增）** | TB6612 方向控制、PWM 限幅、滑行停机 |
+| `other/Motor` | `Motor.c/.h` | `Motor_Init`、`Motor_SetPWM`、`Motor_Stop`、**`Motor_GetAppliedPWM`（第三阶段新增）** | TB6612 方向控制、PWM 限幅、滑行停机；第三阶段记录限幅并转换后实际施加的 PWM |
 | `other/PWM` | `PWM.c/.h` | `PWM_Init`、`PWM_SetCompare1` | TIM2_CH1 启动、CCR 0~100 限幅 |
 | `other/Encoder` | `Encoder.c/.h` | `Encoder_Init`、`Encoder_Get` | TIM3 编码器启动、16 位无符号差值回绕 |
 | `other/AD` | `AD.c/.h` | `AD_Init`、`AD_GetValue`、`AD_GetValueChecked`、`AD_IsReady`、`AD_GetErrorCount` | ADC1 校准、有界 EOC 采样、失败计数；错误不阻塞 ISR |
@@ -48,15 +56,17 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | `other/Key` | `Key.c/.h` | `Key_Init`、`Key_GetNum`、`Key_GetState`、`Key_Tick` | 1ms 节拍、20ms 扫描、松手瞬间产生键码 |
 | `other/LED` | `LED.c/.h` | `LED_Init`、`LED_ON`、`LED_OFF`、`LED_Turn` | PC13 低电平点亮 |
 | `other/OLED` | `OLED.c/.h`、`OLED_Data.c/.h` | `OLED_Init`、`OLED_Printf`、`OLED_Update` 及全部原始显示/绘图 API | 软件 I2C OLED 驱动与字模（江协原版 HAL 化） |
-| `other/Serial` | `Serial.c/.h` | `Serial_Init`、`Serial_Send*`、`Serial_Printf`、`Serial_GetRxFlag/Data`、`__io_putchar` | USART1 收发、HAL 回调、GCC printf 重定向 |
-| `other/State` | `State.c/.h`、`State_Config.h` | `State_Init`、`State_Update1ms`、`State_GetSnapshot`、`State_IsFullyValid`、`State_Reset`、`State_CalibrateThetaZero` | 第二阶段：四维状态估计、滑动窗口/低通、盲区/异常锁存、线程安全快照；详见 [state.md](state.md) |
-| `other/Timer` | `Timer.c/.h` | `Timer_Init`、`HAL_TIM_PeriodElapsedCallback` | 启动 TIM1 更新中断，先调用 `Pendulum_Update1ms()`，再调用 `State_Update1ms()` |
+| `other/Serial` | `Serial.c/.h` | `Serial_Init`、`Serial_Send*`、`Serial_Printf`、`Serial_GetRxFlag/Data`、`__io_putchar` | 第一阶段 USART1 调试收发、HAL 回调、GCC printf 重定向；**第三阶段保留但不初始化**，阻塞发送不得与遥测混用 |
+| `other/State` | `State.c/.h`、`State_Config.h` | `State_Init`、`State_Update1ms`、`State_GetSnapshot`、`State_IsFullyValid`、`State_Reset`、`State_CalibrateThetaZero` | 第二阶段：四维状态估计、滑动窗口/低通、盲区/异常锁存、线程安全快照；第三阶段经遥测只读发布；详见 [state.md](state.md) |
+| `other/Telemetry` | `Telemetry.c/.h`、`Telemetry_Config.h` | `Telemetry_Init`、`Telemetry_Task1ms`、`Telemetry_Process`、`Telemetry_EncodeFrame`、`Telemetry_Crc16`、`Telemetry_GetDiagnostics` | **第三阶段**：协议 v1 编码/CRC、每 5ms 采集、4096B 环、非阻塞 UART IT 发送、TX 完成续发与诊断；详见 [telemetry.md](telemetry.md) |
+| `other/Timer` | `Timer.c/.h` | `Timer_Init`、`HAL_TIM_PeriodElapsedCallback` | 启动 TIM1 更新中断；回调顺序 `Pendulum_Update1ms()` → `State_Update1ms()` → `Telemetry_Task1ms()`（第三阶段） |
 | `other/Common` | `Critical.h`、`FaultStop.h` | `Critical_Enter/Exit`、`Fault_SafeStop` | 短临界区、硬件异常时的直接寄存器停机 |
 | `Core` | `main.c`、`gpio.c`、`tim.c`、`adc.c`、`usart.c`、`stm32f1xx_it.c` 等 | CubeMX `MX_*_Init` | 外设底层配置；`main.c` USER CODE 做模块启动与显示循环 |
 | `CMakeLists.txt` | — | — | 加入 `other/` 源文件、包含路径、`_printf_float`、HEX/BIN 后处理 |
-| `tests/host` | `test_pendulum.c`、`test_state.c`、`stubs/` | 主机端测试 | 验证控制状态机/PID 数学与 State 状态估计，不依赖硬件 |
+| `host`（第三阶段上位机） | 目录/文件与入口见 [host/README.md](../host/README.md) | 见 host/README.md | 只读接收 230400 遥测、协议解析/显示/CSV 记录及测试；不向 MCU 发送任何字节；依赖、启动与测试以 host/README.md 为准 |
+| `tests/host` | `test_pendulum.c`、`test_state.c`、`test_telemetry.c`、`stubs/` | 主机端测试 | 验证控制状态机/PID 数学、State 状态估计与遥测协议/缓冲/发送链；不依赖硬件 |
 
-> 原模块函数名、参数及主要语义均保留：`Motor_SetPWM(int8_t)`、`PWM_SetCompare1(uint16_t)`、`Encoder_Get()`、`AD_GetValue()`、`RP_GetValue(uint8_t)`、`Key_GetNum()`、`Key_Tick()`、`LED_*`、`OLED_*`、`Serial_*`、`PID_Update(PID_t *)`。新增接口在原名旁明确标注。
+> 原模块函数名、参数及主要语义均保留：`Motor_SetPWM(int8_t)`、`PWM_SetCompare1(uint16_t)`、`Encoder_Get()`、`AD_GetValue()`、`RP_GetValue(uint8_t)`、`Key_GetNum()`、`Key_Tick()`、`LED_*`、`OLED_*`、`Serial_*`、`PID_Update(PID_t *)`。新增接口在原名旁明确标注；第三阶段新增 `Motor_GetAppliedPWM()` 与 `Telemetry_*` API，旧 `Serial_*` API 保留但当前不初始化。
 
 ## 3. 初始化顺序（避免重复初始化）
 
@@ -78,13 +88,14 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | 4 | `RP_Init()` | ADC2 校准；失败记录未就绪 |
 | 5 | `Motor_Init()` | `PWM_Init()` 启动 TIM2_CH1（先 CCR=0），然后 `Motor_Stop()` |
 | 6 | `Encoder_Init()` | TIM3 计数器清零并 `HAL_TIM_Encoder_Start()` |
-| 7 | `Serial_Init()` | 启动 USART1 单字节接收中断 |
+| 7 | —（**不调用** `Serial_Init()`） | 第三阶段不再启用旧串口接收中断；USART1 底层已由 `MX_USART1_UART_Init()` 配为 230400 8N1，接收不启动 |
 | 8 | `AD_Init()` | ADC1 校准并试采一次 |
 | 9 | `Pendulum_Init()` | 清全局状态、PID 历史、分频计数；确保停机、LED 灭 |
 | 10 | `State_Init()` | 第二阶段：计算滤波系数/常量，清零 State 历史、锁存与武装状态；不读外设 |
-| 11 | `Timer_Init()` | 清 TIM1 标志、计数器并启动更新中断 |
+| 11 | `Telemetry_Init()` | 第三阶段：清空时间戳/序号/环形缓冲区/诊断计数，初始化单向遥测；不启动任何发送、不启用接收；若 DWT profile 开启则打开 CYCCNT |
+| 12 | `Timer_Init()` | 清 TIM1 标志、计数器并启动更新中断 |
 
-最后启动 TIM1，保证初始化阶段不会误触发控制。`Error_Handler()` 会先关中断并调用 `Motor_Stop()`/`LED_OFF()`；NMI/HardFault/MemManage/BusFault/UsageFault 处理函数中调用 `Fault_SafeStop()`（直接写寄存器，不依赖 HAL/栈）。
+最后启动 TIM1，保证初始化阶段不会误触发控制。`Telemetry_Init()` 只初始化内存与（可选）DWT，首块由主循环 `Telemetry_Process()` 启动，后续由 USART1 发送完成中断链式续发；USART1 接收中断始终不启用。旧 `Serial` 未初始化，其阻塞发送不得与遥测混用。`Error_Handler()` 会先关中断并调用 `Motor_Stop()`/`LED_OFF()`；NMI/HardFault/MemManage/BusFault/UsageFault 处理函数中调用 `Fault_SafeStop()`（直接写寄存器，不依赖 HAL/栈）。
 
 ## 4. 控制时序与数据流
 
@@ -138,6 +149,14 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 
 两个旋钮调参宏同时为 1 会编译报错；默认均为 0，不执行 `RP_GetValue()`。
 
+### 遥测数据流与同拍对齐（第三阶段）
+
+- 同一次 `HAL_TIM_PeriodElapsedCallback()` 中依次执行 `Pendulum_Update1ms()` → `State_Update1ms()` → `Telemetry_Task1ms()`；控制、安全与 PID 顺序不变。
+- `Telemetry_Task1ms()` 每 5 个 1ms 节拍（5、10、15…ms）执行：在同一个短临界区内读取 `State_GetSnapshot()`、`Pendulum_GetSnapshot()` 与 `Motor_GetAppliedPWM()`，逐字段编码 42B 帧并计算 CRC，再把整帧写入 4096B 环形缓冲区。该函数**不调用任何串口 HAL、不等待**；环满时整帧丢弃、`frames_dropped++`，序号仍消耗（上位机可用序号缺口检测丢帧）。
+- `pwm_applied` 是 `Motor_SetPWM()` 限幅并转换为方向脚/CCR 后真正施加的值，`Motor_Stop()` 后为 0，**不是** PID 浮点输出；`pid_state` 的 RUN/ANGLE_LOOP_UPDATED/POSITION_LOOP_UPDATED/ADC_SAMPLE_VALID 来自本拍 Pendulum 快照；`SAFETY_STOP_TRIGGERED` 为事件位，通过 Pendulum 事件计数把自上一遥测帧以来（含本拍）的保护停机保留到下一成功入队帧报告一次（非帧拍不漏报、不重复）；`valid_mask`/`status` 来自 State 同拍快照。
+- 主循环每轮先调用 `Telemetry_Process()`：发送空闲时从环取最多 128B 到静态暂存，调用 `HAL_UART_Transmit_IT()` 后立即返回；USART1 发送完成回调 `HAL_UART_TxCpltCallback()` 继续链式启动下一块，不依赖主循环刷新。HAL 忙导致启动失败时回滚不丢数据并计 `tx_errors`；回调丢失时主循环在 HAL `gState==READY` 时自愈。
+- USART1 参数为 230400 8N1、PA9 TX、PA10 RX 不使用；单向只读，无下行命令，接收中断不启用。协议/帧格式/字段见 [telemetry-protocol.md](telemetry-protocol.md)，吞吐、诊断、DWT 与上板清单见 [telemetry.md](telemetry.md)。
+
 ## 5. 安全状态机
 
 ```text
@@ -165,9 +184,9 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 
 ### 6.1 中断内/外边界
 
-- **TIM1 ISR（最高优先级）**：先执行既有控制（`Key_Tick`、ADC1 有界采样、TIM3 CNT 读取、位置累加、PID 浮点运算、PWM/方向脚/GPIO 写、状态复位），再执行 `State_Update1ms()`（只读 Pendulum 快照/Speed 做状态估计）。**没有** OLED、串口发送、`HAL_Delay`、`HAL_ADC_PollForConversion`、`printf`。
-- **主循环**：OLED 软件 I2C、串口发送、K1/K2/K3 键码处理、可选 ADC2 调参、快照显示。TIM1 可随时抢占主循环，所以这些慢操作不会延迟 1ms 控制。
-- **USART1 ISR**（优先级 1）：`HAL_UART_IRQHandler`，HAL 回调只做保存字节/置标志/重新 arm；不做发送和格式化。
+- **TIM1 ISR（最高优先级）**：先执行既有控制（`Key_Tick`、ADC1 有界采样、TIM3 CNT 读取、位置累加、PID 浮点运算、PWM/方向脚/GPIO 写、状态复位），再执行 `State_Update1ms()`（只读 Pendulum 快照/Speed 做状态估计），最后执行 `Telemetry_Task1ms()`（每 5 个节拍读取同拍快照、编码 42B 帧/CRC 并**只写入 4096B 内存环**）。**没有** OLED、串口 HAL 发送、`HAL_Delay`、`HAL_ADC_PollForConversion`、`printf`；遥测不等待、不调用 `HAL_UART_Transmit*`。
+- **主循环**：每轮先调用 `Telemetry_Process()`（发送空闲时从环取 ≤128B 并 `HAL_UART_Transmit_IT()` 启动，立即返回）；再处理 K1/K2/K3/K4、可选 ADC2 调参、快照显示与 OLED 软件 I2C。TIM1 可随时抢占主循环，所以这些慢操作不会延迟 1ms 控制。
+- **USART1 ISR**（优先级 1）：`HAL_UART_IRQHandler` 处理发送中断（TXE/TC）；`HAL_UART_TxCpltCallback()` 仅标记发送块完成并链式调用 `Telemetry_Process()` 启动下一块。**不启用接收/错误中断**，不解析下行命令；回调不做阻塞发送/格式化。
 - **SysTick**（优先级 15）：HAL 时基；不会抢占 TIM1。
 
 ### 6.2 共享变量与保护
@@ -180,12 +199,14 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | 分频计数、`s_angleValid` | TIM1 ISR；启动/停止/Init 在临界区复位 | 主循环启动判断、快照 | 临界区 |
 | `Key_Num` | TIM1 ISR 的 `Key_Tick` | 主循环 `Key_GetNum` | `volatile`，读取+清零临界区 |
 | `Key` 扫描静态状态 | `Key_Tick`（ISR） | `Key_Init` 复位 | 初始化在 Timer 启动前；`Key_Init` 也进临界区 |
-| `Serial_RxData`、`Serial_RxFlag` | USART 回调（ISR） | 主循环 `Serial_Get*` | `volatile`，读取/清零临界区 |
+| `Serial_RxData`、`Serial_RxFlag` | 旧 Serial 接收回调（当前不启用） | 主循环 `Serial_Get*`（当前无调用） | `volatile`，读取/清零临界区 |
 | ADC 状态/错误计数 | TIM1 ISR（采样）与 Init/主循环（校准/读取） | 主循环/调试 | `AD_*` 内部临界区 + `volatile` |
 | OLED 显存 `OLED_DisplayBuf` | 主循环 | 主循环 | 仅主循环访问 |
 | 编码器上次数值 | TIM1 ISR | ISR | 无并发；`Encoder_Init()` 在 Timer 启动前 |
 | RP 状态/调参输入 | 主循环 | 主循环；PID 参数经临界区 setter 写入 | 主循环独占，setter 临界区 |
-| State 内部四维状态、滤波/窗口/锁存、DWT 统计 | TIM1 ISR（`State_Update1ms`）；受控 `State_Reset`/`Calibrate` 在临界区写 | `State_GetSnapshot` 在临界区读；`State_IsFullyValid` 临界区读 | 独立短临界区；State 不写 Pendulum 数据；仅供数据质量标志，不参与 PID 联锁；`State_Reset` 需停机+ADC有效+近竖直 |
+| State 内部四维状态、滤波/窗口/锁存、DWT 统计 | TIM1 ISR（`State_Update1ms`）；受控 `State_Reset`/`Calibrate` 在临界区写 | `State_GetSnapshot` 在临界区读（含 `Telemetry_Task1ms` 同拍读取）；`State_IsFullyValid` 临界区读 | 独立短临界区；State 不写 Pendulum 数据；仅供数据质量标志，不参与 PID 联锁；`State_Reset` 需停机+ADC有效+近竖直 |
+| 遥测环形缓冲区、发送暂存区、`tx_busy`、帧/TX 诊断计数 | TIM1 ISR 入队；主循环 / USART1 TX 完成回调出队、启动与计数；`Telemetry_Init` 在 Timer 启动前复位 | 主循环、USART1 回调、`Telemetry_GetDiagnostics()` | 环读写/高水位/帧与 TX 计数在 `Critical_Enter/Exit` 短临界区内修改；DWT 周期字段仅由 TIM1 写入、诊断快照在临界区整体复制；发送只用 `HAL_UART_Transmit_IT`（非阻塞） |
+| `s_appliedPwm`、Pendulum 遥测诊断标志 | TIM1 ISR（`Motor_SetPWM`/`Motor_Stop`、`Pendulum_Update1ms`）；`Motor_Init` 在 Timer 启动前 | `Telemetry_Task1ms` 同拍读取；调试器/快照 | `volatile`；PWM 记录位于方向脚/CCR 写入之后；标志每拍开头清零、同处 TIM1 上下文，不参与控制 |
 
 > `AnglePID`/`LocationPID` 作为兼容/调试变量对外可见，但**主循环不要直接写/读它们**；请使用 `Pendulum_*` API。`Critical_Enter/Exit` 保存并恢复 PRIMASK，可在中断上下文嵌套调用。
 
@@ -232,18 +253,33 @@ return delta;
 - 显示布局与原程序一致：左列 Angle 的 Kp/Ki/Kd/Tar/Act/Out，右列 Location 的同类项；数值来自 `Pendulum_GetSnapshot()` 的一致快照。`Act` 仍显示 `Angle`/`Location` 原始测量值（而非 5ms/50ms 才更新的 PID.Actual），与原程序注释意图一致。
 - 主循环每次 `OLED_Update()` 全屏刷新（8 页×128 字节，软件 I2C）；耗时在主循环，不影响 TIM1 中断。实际刷新周期未在硬件上测量。
 
-### Serial
+### Telemetry（第三阶段）
+
+- `Telemetry_Init()` 在 `State_Init()` 之后、`Timer_Init()` 之前初始化；1ms 回调末尾 `Telemetry_Task1ms()` 每 5ms 组帧入 4096B 环；主循环与 `HAL_UART_TxCpltCallback()` 通过 `Telemetry_Process()` 以 `HAL_UART_Transmit_IT()` 链式发送，每块 ≤128B。
+- 完整帧 42B（`AA 55`、version 1、payload_len 32、seq u32 LE、payload 32B、CRC16 CCITT-FALSE 小端）；字段/位定义见 [telemetry-protocol.md](telemetry-protocol.md)。
+- 环满整帧丢弃并计 `frames_dropped`（序号仍消耗）；`HAL_UART_Transmit_IT` 启动失败回滚不丢数据并计 `tx_errors`；发送完成回调丢失时主循环在 HAL `gState==READY` 时自愈。无 DMA、无动态内存、无阻塞发送；`Telemetry_GetDiagnostics()` 提供帧/环/TX 计数与 DWT 周期。
+- 发送路径与 1ms 中断边界见第 4、6、12 节；上位机细节见 [host/README.md](../host/README.md)。
+
+### Serial（第一阶段保留；第三阶段不启用）
+
+> **第三阶段更新**：`main.c` 不调用 `Serial_Init()`；USART1 接收中断不启用、无下行解析；USART1 TX 由 `Telemetry` 独占非阻塞发送。以下为保留模块的第一阶段实现说明，**不得在遥测运行时调用其阻塞发送/`printf`**。
 
 - 接口：`Serial_Init`、`Serial_SendByte/Array/String/Number/Printf`、`Serial_GetRxFlag/Data`；补充 `Serial_Pow` 声明与 `__io_putchar`。
-- 发送：`HAL_UART_Transmit(..., 1, 100ms)` 每字节阻塞，只在主循环使用；未新增协议，也没有周期性输出。
+- 发送：`HAL_UART_Transmit(..., 1, 100ms)` 每字节阻塞，只在主循环使用；这是第一阶段实现，第三阶段当前无 Serial 周期输出，周期发送由 `Telemetry` 提供。
 - 接收：`HAL_UART_Receive_IT(&huart1, &RxByte, 1)`；`HAL_UART_RxCpltCallback` 只处理 USART1，保存字节、置位标志、重新 arm；`HAL_UART_ErrorCallback` 清 PE/FE/NE/ORE 并重新 arm。
 - 不再在 `Serial.c` 定义 `USART1_IRQHandler`（由 CubeMX 生成的 `Core/Src/stm32f1xx_it.c` 调用 `HAL_UART_IRQHandler(&huart1)`），避免重复定义。
 - GCC `printf` 通过 `syscalls.c` 的弱 `_write` → `__io_putchar()` → `Serial_SendByte()` 重定向；未定义 `_write` 或 Keil 的 `fputc`。`Serial_Printf` 使用 100 字节缓冲区和 `vsnprintf`，超长安全截断。
 - `Serial_GetRxFlag()` 与 `Serial_GetRxData()` 是两个独立调用，中间若收到新字节会读到最新值，此窗口与原接口语义一致。
 
+### 上位机 host（第三阶段）
+
+- `host/` 是独立 Python 上位机：只读接收 230400 遥测、协议解析、显示、CSV 记录与测试；**不向 MCU 发送任何字节**，没有远程启动/调参入口。
+- 依赖、启动命令、界面、CSV 无效值（`nan`）语义与测试结果统一见 [host/README.md](../host/README.md)；已执行 42 项 pytest（协议/模拟/CSV/Qt 线程）与离屏真实 UI 冒烟，结果记录在 [verification.md](verification.md) 6.5。
+
 ### 主循环
 
 ```text
+Telemetry_Process()（非阻塞：取环 ≤128B → HAL_UART_Transmit_IT；首块由主循环启动）
 Key_GetNum()
   ├ K1 → Pendulum_ToggleRun()
   ├ K2 → Pendulum_TargetPositionStep(+408)
@@ -254,7 +290,7 @@ Pendulum_GetSnapshot()
 OLED_Printf × 14 → OLED_Update()
 ```
 
-主循环没有 LED 操作；LED 在启动/停止的临界区内即时点亮/熄灭，避免受 OLED 刷新拖延。K1 的松手事件在 20ms 按键扫描中识别，主循环读取并响应；急停的安全路径是 1ms 中断中的角度/ADC 判断，不依赖主循环。
+主循环没有 LED 操作；LED 在启动/停止的临界区内即时点亮/熄灭，避免受 OLED 刷新拖延。K1 的松手事件在 20ms 按键扫描中识别，主循环读取并响应；急停的安全路径是 1ms 中断中的角度/ADC 判断，不依赖主循环。遥测首块由主循环启动，之后由 USART1 发送完成中断链式续发；主循环短暂忙于 OLED 不会中断已启动的发送链，但长时间不运行主循环（如调试暂停）可能使 4096B 环满而整帧丢弃，详见 [telemetry.md](telemetry.md) 第 9 节。
 
 ## 9. 电位器调参接口（默认关闭）
 
@@ -269,12 +305,20 @@ OLED_Printf × 14 → OLED_Update()
 - `AD_GetValueChecked()` 运行期失败：当拍立即停机；`AD_GetErrorCount()` 可诊断，OLED 未新增故障页（保持原布局）。
 - `PWM_Init()`、`Encoder_Init()`、`Timer_Init()` 启动失败进入 `Error_Handler()`；`Error_Handler()` 停电机、灭 LED、关中断。
 - `RP_Init()` 校准失败只影响可选调参（`RP_GetValue` 返回 0）。
-- `Serial_Init()` 接收启动失败被忽略（串口不参与控制）；发送超时忽略返回值，保留无返回值 API。
-- 主机回归测试覆盖控制状态机与 PID 数学，详见 [tests/host/README.md](../tests/host/README.md)；它不能替代硬件外设/电气验证。
+- 旧 `Serial_Init()` 当前不调用；若手动启用，其接收启动失败被忽略，发送超时忽略返回值，保留无返回值 API。旧 Serial 不参与控制，也不得与遥测混用。
+- 遥测：环满整帧丢弃并计 `frames_dropped`（序号仍消耗）；`HAL_UART_Transmit_IT` 启动失败回滚不丢数据并计 `tx_errors`；发送完成回调丢失时主循环在 HAL READY 时自愈。遥测不改变控制/安全状态，诊断通过 `Telemetry_GetDiagnostics()` 读取。
+- 主机回归测试覆盖控制状态机、PID 数学、State 与遥测协议/环/发送链（三套合计 944 项），详见 [tests/host/README.md](../tests/host/README.md)；Python 上位机测试（42 passed + 离屏 UI 冒烟）见 [host/README.md](../host/README.md)。主机测试不能替代硬件外设/电气验证。
 
 ## 11. 第二阶段：State 状态采集集成
 
 - `State_Update1ms()` 接在 `Pendulum_Update1ms()` **之后**、同一个 TIM1 1ms 回调中；不改变 5ms/50ms 分频、PID 顺序、电机输出或 OLED。State 统计/锁存失败不会自动停电机，仍由原 `Pendulum` 安全逻辑负责；上层采集必须检查 `valid_mask/status`。
 - 状态向量、公式、盲区/武装/包络/跳变/尖峰/间隙处理、参数标定、DWT 计时与修改清单详见 [state.md](state.md)。
 - 接入后的 TIM1 总 ISR 时长会增加（粗略估算 State 约 20–40µs，需 DWT 实测）；由于控制先执行，5/50ms 本拍控制计算不受 State 影响，但必须保证 ISR 总时长 <1ms。
-- 新增测试 `test_state.c`（243 项）与 `test_pendulum.c`（150 项），合计 393 项；新增覆盖 ADC 缺失 N 拍→N+1 周期阈值边界、K4/`State_Reset` 的停机/近竖直/ADC 有效门限及不启动电机；详见 [tests/host/README.md](../tests/host/README.md)。
+- 新增测试 `test_state.c`（243 项）与 `test_pendulum.c`（150 项），第二阶段合计 393 项；第三阶段在回调末尾增加 `Telemetry_Task1ms()` 并新增 `test_telemetry.c`（551 项），三套合计 **944 项、0 失败**；详见 [tests/host/README.md](../tests/host/README.md) 与 [verification.md](verification.md)。
+
+## 12. 第三阶段：遥测与上位机集成
+
+- 新增 `other/Telemetry/`（`Telemetry.c/.h`、`Telemetry_Config.h`）与 `host/`；修改 `other/Motor/Motor.c/.h`（实际 PWM 记录与只读查询）、`other/Pendulum/Pendulum.c/.h`（快照只读诊断标志）、`other/Timer/Timer.c`（1ms 回调末尾遥测）、`Core/Src/main.c`（`Telemetry_Init`/`Telemetry_Process`，移除 `Serial_Init` 调用）、`Core/Src/usart.c` 与 `daolibai.ioc`（USART1 230400）、`CMakeLists.txt`（源文件/包含路径）、`tests/host/test_telemetry.c` 等。
+- 初始化：`… → Pendulum_Init() → State_Init() → Telemetry_Init() → Timer_Init()`；主循环每轮先 `Telemetry_Process()`。1ms 回调：`Pendulum_Update1ms() → State_Update1ms() → Telemetry_Task1ms()`；USART1 中断只服务 TX 完成/续发链（TXE/TC），不启用接收/错误中断。
+- 约束：PID 参数/算法/安全保护、1ms/5ms/50ms 周期与 OLED 未改；1ms 中断不调用串口发送；旧 Serial 保留但不启用，阻塞发送不得与遥测混用；单向遥测无下行命令/重传，不是控制安全通道。
+- 构建/测试：Release 35,476B Flash / 11,912B RAM（54.13% / 58.16%）；Debug 49,388B / 11,928B（75.36% / 58.24%）；C 主机测试 150+243+551=**944 项、0 失败**；上位机 42 项 pytest + 离屏 UI 冒烟通过（见 [host/README.md](../host/README.md)）；`firmware/` 已更新为第三阶段最终镜像。**本环境无开发板，第三阶段实物串口/200Hz/DWT/长时间稳定性未验证**；详见 [telemetry.md](telemetry.md) 第 6、8 节与 [verification.md](verification.md)。

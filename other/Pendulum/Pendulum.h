@@ -40,6 +40,19 @@ typedef struct
     int32_t  location;       /* 累计位置（int32_t，与原 OLED Act 一致） */
     uint8_t  running;        /* 1=运行，0=停止 */
     uint8_t  angleValid;     /* 1=最近一次 ADC 采样有效 */
+
+    /*
+     * 遥测同拍对齐/诊断字段：前三个标志仅反映最近一次 1ms 控制任务，safetyStopCount
+     * 为累计事件计数。它们不参与控制逻辑，不改变 PID/安全行为。
+     */
+    uint8_t  angleLoopUpdated;    /* 1=本拍执行了角度内环并调用 Motor_SetPWM() */
+    uint8_t  positionLoopUpdated; /* 1=本拍执行了位置外环 PID */
+    uint8_t  safetyStopTriggered; /* 1=本拍因 ADC 失败/角度越界触发保护停机 */
+    /*
+     * 自 Pendulum_Init 起触发的保护停机次数（uint32 回绕）。只增不减，不参与控制；
+     * 遥测据此把落在两个 5ms 采样点之间的保护停机事件保留到下一帧报告。
+     */
+    uint32_t safetyStopCount;
 } Pendulum_Snapshot_t;
 
 /*

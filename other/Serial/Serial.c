@@ -1,9 +1,10 @@
 /**
   * @file    Serial.c
-  * @brief   串口驱动（HAL 移植版，USART1 中断接收 + 阻塞发送）
+  * @brief   串口调试驱动（HAL 移植版；第三阶段保留但不启用，USART1 由 Telemetry 独占发送）
   *
   * 硬件与 CubeMX 配置：
-  *   - USART1：PA9(TX)/PA10(RX)，9600 8N1，无硬件流控，由 MX_USART1_UART_Init() 配置；
+  *   - USART1：PA9(TX)/PA10(RX)，第三阶段由 MX_USART1_UART_Init() 配为 230400 8N1；
+  *     遥测发送由 other/Telemetry 非阻塞接管；本模块的阻塞发送不得与遥测混用；
   *   - USART1 全局中断由 CubeMX 配置，stm32f1xx_it.c 中的 USART1_IRQHandler 调用
   *     HAL_UART_IRQHandler(&huart1)；本文件不定义 USART1_IRQHandler，避免重复定义；
   *   - 本模块不重复开启时钟、配置 GPIO/USART/NVIC。
@@ -43,7 +44,7 @@ static uint8_t RxByte = 0;
   * 函    数：串口初始化
   * 参    数：无
   * 返 回 值：无
-  * 注意事项：USART1 的时钟、GPIO、9600 8N1、NVIC 中断均已在 MX_USART1_UART_Init()
+  * 注意事项：USART1 的时钟、GPIO、230400 8N1、NVIC 中断均已在 MX_USART1_UART_Init()
   *           / MX_GPIO_Init() 中配置完成，本函数只启动单字节中断接收。
   */
 void Serial_Init(void)

@@ -1,6 +1,15 @@
 #ifndef __SERIAL_H
 #define __SERIAL_H
 
+/*
+ * 【第三阶段说明】本模块是第一阶段保留的调试串口驱动，当前固件不再初始化它：
+ *   - USART1 已改为 230400 8N1 遥测专用单向发送（见 other/Telemetry 与
+ *     docs/telemetry-protocol.md），接收中断不启用；
+ *   - Serial_* 的发送函数是阻塞 HAL_UART_Transmit，禁止与遥测同时使用；
+ *   - main.c 不调用 Serial_Init()，本阶段也不解析任何下行命令。文件保留仅为
+ *     兼容既有 API 与后续台架调试参考，不属于遥测发送路径。
+ */
+
 #include <stdio.h>
 #include <stdint.h>
 

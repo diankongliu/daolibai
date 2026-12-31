@@ -79,6 +79,15 @@ static uint8_t s_angleLoopCount = 0U;
 static uint8_t s_positionLoopCount = 0U;
 static volatile uint8_t s_angleValid = 0U;
 
+/*
+ * 遥测诊断标志：只写内存，不参与控制判断。每个 1ms 任务开始时清零，由对应
+ * 控制路径置位；在主循环/遥测读取前已稳定。全部在 TIM1 中断内写。
+ */
+static volatile uint8_t s_angleLoopUpdated = 0U;
+static volatile uint8_t s_positionLoopUpdated = 0U;
+static volatile uint8_t s_safetyStopTriggered = 0U;
+static volatile uint32_t s_safetyStopCount = 0U;
+
 /**
   * 函    数：判断角度是否严格处于中心安全区间内
   * 参    数：angle 12 位 ADC 角度值
@@ -147,6 +156,10 @@ void Pendulum_Init(void)
     Speed = 0;
     Location = 0;
     s_angleValid = 0U;
+    s_angleLoopUpdated = 0U;
+    s_positionLoopUpdated = 0U;
+    s_safetyStopTriggered = 0U;
+    s_safetyStopCount = 0U;
     RunState = 0U;
     LocationPID.Target = 0.0f;
     Pendulum_StopControl();
@@ -166,6 +179,11 @@ void Pendulum_Update1ms(void)
     uint16_t angleSample = 0U;
     int16_t speedSample;
     bool angleOk;
+
+    /* 每拍先清“本拍”遥测标志；下面只在对应路径置位。 */
+    s_angleLoopUpdated = 0U;
+    s_positionLoopUpdated = 0U;
+    s_safetyStopTriggered = 0U;
 
     /* 1) 按键 20ms 扫描（松手瞬间产生键码），必须每 1ms 调用一次。 */
     Key_Tick();
@@ -192,6 +210,8 @@ void Pendulum_Update1ms(void)
         if (RunState != 0U)
         {
             Pendulum_StopControl();
+            s_safetyStopTriggered = 1U;   /* 记录“运行 -> 保护停机”的这一拍 */
+            s_safetyStopCount++;          /* 事件计数：供 5ms 遥测保留/报告，不参与控制 */
         }
         else
         {
@@ -217,6 +237,7 @@ void Pendulum_Update1ms(void)
         PID_Update(&AnglePID);
         /* PID 输出已在 ±100 内限幅；Motor_SetPWM 内部再做一次安全限幅。 */
         Motor_SetPWM((int8_t)AnglePID.Out);
+        s_angleLoopUpdated = 1U;
     }
 
     s_positionLoopCount++;
@@ -228,6 +249,7 @@ void Pendulum_Update1ms(void)
         PID_Update(&LocationPID);
         /* 外环输出修正内环目标角度，组成串级 PID；符号与原程序一致。 */
         AnglePID.Target = (float)CENTER_ANGLE - LocationPID.Out;
+        s_positionLoopUpdated = 1U;
     }
 }
 
@@ -357,6 +379,10 @@ void Pendulum_GetSnapshot(Pendulum_Snapshot_t *snapshot)
     snapshot->location = Location;
     snapshot->running = RunState;
     snapshot->angleValid = s_angleValid;
+    snapshot->angleLoopUpdated = s_angleLoopUpdated;
+    snapshot->positionLoopUpdated = s_positionLoopUpdated;
+    snapshot->safetyStopTriggered = s_safetyStopTriggered;
+    snapshot->safetyStopCount = s_safetyStopCount;
 
     Critical_Exit(primask);
 }

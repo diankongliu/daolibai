@@ -30,6 +30,9 @@
 #include "main.h"
 #include "../PWM/PWM.h"		/* 用相对路径包含同工程驱动，避免依赖额外的 include 搜索路径 */
 
+/* 最近一次实际写到方向脚与 CCR1 的带符号 PWM；写入仅发生在电机驱动函数中。 */
+static volatile int8_t s_appliedPwm = 0;
+
 /**
   * 函    数：直流电机初始化
   * 参    数：无
@@ -43,6 +46,7 @@ void Motor_Init(void)
 	PWM_Init();
 
 	/* 确保上电初始化完成后 CCR1=0 且 AIN1=AIN2=0，电机处于滑行停机状态 */
+	s_appliedPwm = 0;
 	Motor_Stop();
 }
 
@@ -78,6 +82,9 @@ void Motor_SetPWM(int8_t PWM)
 		HAL_GPIO_WritePin(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_RESET);	/* AIN2（PB13）置低电平 */
 		PWM_SetCompare1((uint16_t)(-PWM));								/* 设置PWM占空比（取绝对值） */
 	}
+
+	/* 记录限幅并转换为方向脚+CCR 后真正施加的有符号指令，供遥测同帧采集。 */
+	s_appliedPwm = PWM;
 }
 
 /**
@@ -95,4 +102,19 @@ void Motor_Stop(void)
 	/* 两个方向脚同时拉低：H 桥上管全部关断，电机自由滑行 */
 	HAL_GPIO_WritePin(AIN1_GPIO_Port, AIN1_Pin, GPIO_PIN_RESET);
 	HAL_GPIO_WritePin(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_RESET);
+
+	/* 滑行停机时实际驱动为 0；遥测记录 0 而不是上一拍 PID 输出。 */
+	s_appliedPwm = 0;
+}
+
+/**
+  * 函    数：获取实际施加的有符号 PWM
+  * 参    数：无
+  * 返 回 值：最近一次 Motor_SetPWM() 限幅后的值，或 Motor_Stop() 后的 0
+  * 说    明：读取一个 volatile 字节，可在 1ms 中断/主循环中安全调用；不访问硬件，
+  *           不会阻塞。供 Telemetry 在控制更新结束后记录实际控制输入。
+  */
+int16_t Motor_GetAppliedPWM(void)
+{
+	return (int16_t)s_appliedPwm;
 }

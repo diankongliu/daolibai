@@ -58,6 +58,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     other/RP/RP.c
     other/Serial/Serial.c
     other/State/State.c
+    other/Telemetry/Telemetry.c
     other/Timer/Timer.c
 )
 
@@ -82,6 +83,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     other/RP
     other/Serial
     other/State
+    other/Telemetry
     other/Timer
 )
 

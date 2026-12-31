@@ -1,7 +1,7 @@
-# 实物测试步骤（第一阶段已验证；第二阶段 State 待上板）
+# 实物测试步骤（第一阶段已验证；第二/三阶段待上板）
 
-> **验证状态**：第一阶段 HAL/PID 固件已由用户实物验证可稳定倒立，机械中值保持 2010；本环境没有开发板，未独立执行以下步骤。第二阶段新增的 State 状态采集**尚未实物验证**，其标定/盲区/Reset/DWT 步骤另见 [state.md](state.md) 第 4、7 节。
-> 以下清单保留用于复现、故障测试与第二阶段复测。首次上电/更换机械后必须限流、脱开摆杆或把轮子架离桌面，并准备可随时切断的电机电源。任何异常发热、异味、剧烈抖动或失控，先切电机电源。
+> **验证状态**：第一阶段 HAL/PID 固件已由用户实物验证可稳定倒立，机械中值保持 2010；本环境没有开发板，未独立执行以下步骤。第二阶段 State 与**第三阶段遥测（230400 单向串口、200Hz、DWT、上位机链路）均尚未实物验证**。State 的标定/盲区/Reset/DWT 步骤见 [state.md](state.md) 第 4、7 节；第三阶段的上板清单见 [telemetry.md](telemetry.md) 第 8 节及本文件第 7B、8 节。
+> 以下清单保留用于复现、故障测试与第二/三阶段复测。首次上电/更换机械后必须限流、脱开摆杆或把轮子架离桌面，并准备可随时切断的电机电源。任何异常发热、异味、剧烈抖动或失控，先切电机电源。
 
 ## 0. 测试前准备
 
@@ -10,9 +10,9 @@
 - 江协科技旋转式倒立摆套件（STM32F103C8T6 + TB6612FNG）。
 - ST-Link（SWD：PA13/PA14、GND、3.3V）；STM32CubeProgrammer 或 STM32CubeIDE。
 - 可调限流直流电源（电机 VM）、万用表、示波器或逻辑分析仪（至少测 PA0/PB12/PB13/PA9）。
-- USB-TTL（可选，USART1：PA9/PA10，9600 8N1）。
+- USB-TTL（第三阶段遥测验证必需；USART1：**PA9→USB-TTL RXD**、GND↔GND、3.3 V IO 电平；**230400 8N1**；PA10/RX 不接、无下行）。
 - 足够大的安全区域、固定底座；推荐使用透明防护罩。
-- 调试器可观察全局变量：`RunState`、`Angle`、`Speed`、`Location`、`AnglePID`、`LocationPID`、`AD_GetErrorCount()`。
+- 调试器可观察全局变量：`RunState`、`Angle`、`Speed`、`Location`、`AnglePID`、`LocationPID`、`AD_GetErrorCount()`；第三阶段可调用 `Telemetry_GetDiagnostics()` 读取 `frames_*`、`tx_*`、环形缓冲区占用/高水位与 DWT `task_cycles_last/max`。
 
 ### 安全前提
 
@@ -21,11 +21,12 @@
 3. TB6612 的 `STBY` 必须为有效高电平才能输出；该脚不在本工程 GPIO 控制内（原程序同样不控制），请先对照实物原理图确认其接法。
 4. 上电前检查 3.3V、5V、VM 电源极性与共地；确认电机线与编码器线没有插反/短路。
 5. 摆杆处于中心区间内才按 K1；本工程没有自动起摆，不允许用手在运动机构附近长时间扶持。
-6. 串口/OLED 操作不要放进中断；本工程默认没有上位机自动控制入口。
+6. 串口/OLED 的慢操作不要放进 TIM1 中断；第三阶段遥测发送由非阻塞 UART IT 完成（1ms 中断只入队内存），上位机是只读监测，**没有远程启动/电机控制/PID 调参等下行控制入口**。不要同时启用旧 `Serial` 的阻塞发送。
 
 ### 烧录基线固件
 
-- 使用 [firmware/daolibai.hex](../firmware/daolibai.hex)（SHA-256 见 [firmware/SHA256SUMS.txt](../firmware/SHA256SUMS.txt)），或从源码重新编译后的 Release 镜像。
+- 使用由当前源码构建的 Release 镜像（`build/Release/daolibai.hex` 或已更新的 [firmware/daolibai.hex](../firmware/daolibai.hex)，SHA-256 见 [firmware/SHA256SUMS.txt](../firmware/SHA256SUMS.txt)）。
+- **镜像版本核对**：第三阶段 Release 的 `daolibai.bin` 应为 **35,476 B**；若 `firmware/daolibai.bin` 仍为 33,924 B，则是第二阶段镜像，**不含遥测**。烧录前以 [firmware/README.md](../firmware/README.md)、SHA-256 与构建产物核对；`firmware/` 不会自动随构建更新。
 - 烧录后用调试器确认程序运行到 `main`；查看 `AD_GetErrorCount()` 是否为 0（OLED 没有故障页，需调试器或临时测试代码）。
 
 ## 1. 上电静态检查（电机电源关闭）
@@ -150,7 +151,7 @@ Motor_Stop();
 
 > 详细公式/标定/有效性说明见 [state.md](state.md)。State 的有效位不是控制安全联锁；验证时保持限流和硬件急停，不要把 State 无效数据送入后续网络。
 
-1. **原控制回归**：烧录含 State 的 `firmware/daolibai.hex`，先确认原 K1/K2/K3、OLED、LED 和闭环倒立仍与第一阶段一致。State 在控制之后执行，理论上不改变控制顺序，但 ISR 变长需实测确认。
+1. **原控制回归**：烧录当前第三阶段 `firmware/daolibai.hex`（含 PID、State 与遥测；仅用串口时先不接电机/脱开摆杆），先确认原 K1/K2/K3、OLED、LED 和闭环倒立仍与第一阶段一致。State/遥测在控制与采样之后执行，理论上不改变控制顺序，但 ISR 变长需实测确认。
 2. **读取状态**：在调试器中于 `State_Update1ms()` 后查看/临时复制 `State_GetSnapshot()`。建议验证：
    - 竖直握住摆杆：`alpha≈0`，`STATE_VALID_ALPHA` 应在 ±64 码窗口内武装后置位，`alpha_dot` 下一拍才置位；
    - 静止横杆：`theta≈0`、`theta_dot≈0`；转一整圈：`theta` 变化 2π、`Location` 变化 408（默认连续角）；
@@ -166,12 +167,30 @@ Motor_Stop();
 6. **DWT 耗时**：临时将 `STATE_TIMING_PROFILE_ENABLE` 置 1，重建烧录，读取快照 `update_cycles_max/last`（可加临时全局变量/调试器）；确认 State 耗时和 TIM1 ISR 总时长远小于 1ms，5ms/50ms 控制、OLED/按键仍正常；测完恢复默认 0 并重新烧录基线。
 7. **记录**：在下方第 9 节补充 State 测试行，记录本机盲区浮空值、alpha 比例、DWT cycles、是否误/漏锁存。
 
+## 7B. 第三阶段遥测上板验证（新增代码）
+
+> 第三阶段未修改 PID 参数/算法/安全保护、1ms/5ms/50ms 控制周期和 OLED；先按第 1~7 节与 7A 确认原控制回归，再验证遥测。详细验收顺序、数据语义、诊断与故障路径见 [telemetry.md](telemetry.md) 第 8 节；协议/字段/CRC 见 [telemetry-protocol.md](telemetry-protocol.md)。无开发板时不得把本节当作已通过结果。
+
+1. **仅串口/上电**：不接电机或脱开摆杆，烧录第三阶段 Release；USB-TTL 只接 PA9→RXD、GND（3.3 V IO），PA10 不接。230400 8N1 下应持续收到 42B 二进制帧（帧头 `AA 55`），PA9 空闲高；无任何下行命令。
+2. **主机连接**：按 [host/README.md](../host/README.md) 打开上位机并连接；确认约 200Hz、成功帧计数增长、序号连续、CRC/格式错误/丢帧为 0。固件无下行命令，主机只接收、不发送任何字节。
+3. **数据语义**：静止/手动缓慢摆动，核对 `theta/theta_dot/alpha/alpha_dot` 与 [state.md](state.md) 的符号、单位一致；观察近竖直武装、盲区/包络/跳变/尖峰锁存与 K4 恢复后的 `valid_mask/status`；`ADC_SAMPLE_INVALID` 等状态在界面与 CSV 中正确体现。
+4. **PID/PWM**：限流条件下 K1 启动，确认 `PID_RUNNING` 与 5ms/50ms 控制相位一致（若启动相位与遥测网格对齐，`ANGLE_LOOP_UPDATED` 可每帧出现、`POSITION_LOOP_UPDATED` 每 10 帧一次；相位错开时可能只在部分帧或整段不出现，**不是**固定“每 5 帧”模式）、`pwm_applied` 与 PA0 占空比及 PB12/PB13 方向一致；保护停机后下一遥测帧 `SAFETY_STOP_TRIGGERED=1`（事件位，报告一次后清除）、`pwm_applied=0`，随后 `PID_RUNNING=0`；K1 手动停机不置该事件位；PID 参数/周期未改变。
+5. **记录/导出**：按 host/README.md 记录数分钟后导出 CSV，核对行数≈200×秒数、序号/时间戳、`nan` 无效标记及状态列；不得把 `valid_mask=0` 的通道当作有效物理量。
+6. **诊断/DWT/稳定性**：Debug 构建 + SWD 在稳定运行前后调用 `Telemetry_GetDiagnostics()`，记录 `task_cycles_last/max`、`frames_dropped`、`ring_high_watermark`、`tx_errors`，并按 72MHz 换算 µs；按 telemetry.md 第 8 节完成 ≥30 分钟稳定性、OLED/按键影响评估。
+7. **故障路径**：正常应无丢帧；环满整帧丢弃/序号缺口、UART 忙回滚、发送完成回调丢失自愈已由主机 `test_telemetry` 覆盖，但**实物** USB-TTL 断开重连、长时间高负载、调试暂停后的恢复仍需按 telemetry.md 第 8 节实测。
+
 ## 8. 串口与可选项
 
-### USART1
+### USART1（第三阶段：230400 单向遥测）
 
-- 默认基线没有周期性输出、没有上位机协议；PA9 空闲应为高电平。烧录后可用 USB-TTL（9600 8N1）确认无乱码/无持续输出。
-- 若要验证 `Serial_Printf`/收发，可在临时测试代码或调试器中调用；测试完恢复基线。**不要在 TIM1 ISR 中调用串口发送**。
+> **旧步骤已过时**：第一/二阶段的“9600 8N1、默认无周期性输出、无上位机协议、用 USB-TTL 确认无持续输出”的验证方法**不再适用**，请勿再用 9600 判断串口是否正常。第三阶段 USART1 是 230400 8N1、仅发送的遥测链路。
+
+- 接线：USB-TTL 的 **RXD ← STM32 PA9**、**GND ↔ GND**；模块 IO 必须为 3.3 V；**PA10/RX 不接**（不要把 USB-TTL 的 TX 接到 PA10），无流控。PA9 空闲应为高电平。
+- 串口参数：**230400 8N1**；单向，MCU 不接收、不解析任何下行字节，上位机不应发送任何数据；无远程启动/电机控制/PID 调参/固件升级命令。
+- **推荐验证（上位机）**：按 [host/README.md](../host/README.md) 启动上位机，选择对应 COM 口连接；应看到约 **200 Hz** 持续二进制帧、成功帧计数增长、序号连续、CRC/格式错误/丢帧为 0。字段、CSV 与无效标记以上位机文档及 [telemetry-protocol.md](telemetry-protocol.md) 为准。
+- **无上位机时**：用逻辑分析仪/示波器测 PA9，或串口助手切换为 **230400 8N1、二进制/HEX 模式**（文本模式会显示乱码，属正常）。每 5 ms 应有一帧 42 字节，帧头 `AA 55`、version `01`、payload_len `20`；平均链路占用约 36.5%。至少应确认 PA9 有持续的帧突发活动，而不是 9600 下的“无输出”。
+- 注意：`Telemetry_Task1ms()` 在 1ms 中断中只写内存环形缓冲区；串口发送由主循环/发送完成中断以 `HAL_UART_Transmit_IT()` 启动/续发。**不要在 TIM1 ISR 中调用串口发送**；`Serial_Init()` 当前不调用，旧 `Serial`/`printf` 的阻塞发送**不得**与遥测混用。
+- 串口初始化与恢复、环溢出和故障路径按第 7B 节与 [telemetry.md](telemetry.md) 第 8 节执行；详细协议见 [telemetry-protocol.md](telemetry-protocol.md)。
 
 ### 电位器调参（默认不启用）
 
@@ -199,7 +218,7 @@ Motor_Stop();
 | 8 | 区间边界 1510/2510 自动停机 | 符合 | | | |
 | 9 | 停止/重启 PID 复位 | ErrorInt=0、重启无冲击 | | | |
 | 10 | 闭环倒立（默认参数） | 与原始工程效果一致 | | | |
-| 11 | 串口空闲/可选 | 无乱码、无协议副作用 | | | |
+| 11 | 第三阶段 USART1 遥测 TX | PA9 持续 42B 帧、约 200Hz、230400 8N1；PA10 不接/无下行；不再用 9600“无输出”判定 | | | |
 | 12 | RP 可选硬件（若测试） | 旋钮值可读、验证后恢复关闭 | | | |
 | 13 | State 竖直武装与数值 | 竖直 `alpha≈0`，arm 后 alpha 有效；下一拍 alpha_dot 有效；theta/theta_dot 合理 | | | |
 | 14 | State 两点标定 | `alpha(±已知角)≈±角`；横杆一圈 408 计数/2π | | | |
@@ -207,6 +226,10 @@ Motor_Stop();
 | 16 | State ADC/编码器异常 | ADC 失效只影响 alpha；尖峰/跳变锁存；Reset 后按文档重建 | | | |
 | 17 | State DWT 耗时 | `update_cycles_max` 与整段 TIM1 ISR 远小于 1ms；控制/OLED/按键稳定 | | | |
 | 18 | 加 State 后闭环复测 | 第一阶段的默认参数倒立行为不退化 | | | |
+| 19 | 上位机连接与接收统计（第三阶段） | 约 200Hz；序号连续；CRC/格式错误/丢帧为 0；主机不发送字节 | | | |
+| 20 | 遥测同拍语义/PWM（第三阶段） | theta/alpha 符号与 State 一致；`pwm_applied` 与 PA0 占空比/方向脚一致；`ANGLE_LOOP_UPDATED`/`POSITION_LOOP_UPDATED` 与 5ms/50ms 控制相位一致（不是固定每 5 帧模式）；保护停机后下一帧 `SAFETY_STOP_TRIGGERED=1`（事件位一次）、PWM=0，随后 `PID_RUNNING=0`；K1 手动停机不置位 | | | |
+| 21 | 遥测诊断/DWT（第三阶段） | `task_cycles_last/max` 可读并换算 µs；`frames_dropped=0`、`tx_errors=0`、高水位远低于 4096B；ISR 未破坏控制 | | | |
+| 22 | 遥测长时间/故障路径（第三阶段） | ≥30 分钟 200Hz 连续、无丢帧/复位；USB-TTL 断开重连可重同步；OLED/按键不退化 | | | |
 
 ## 10. 通过标准
 
@@ -214,6 +237,7 @@ Motor_Stop();
 - 闭环倒立时：默认 PID 参数下能复现原始工程的基本平衡效果；摆杆超出 1510~2510（按实测中心平移）时 1ms 内停止输出；再启动无旧积分残留。
 - OLED 参数、目标、实际值、输出值可读；K2/K3 转向与位置累计方向一致。
 - 第二阶段：State 四通道在近竖直段正确、武装/盲区/包络/Reset/异常路径符合 [state.md](state.md)；DWT 耗时与加 State 后闭环稳定；State 有效位仅为数据标志，不被误当安全联锁。
+- 第三阶段：按 [telemetry.md](telemetry.md) 第 8 节通过：230400 8N1 单向帧流、约 200Hz、上位机解析/统计/记录、同拍状态与 `pwm_applied` 语义、DWT 耗时、环余量与长时间稳定性；旧 Serial 未混用、无下行命令。遥测仅用于监测，不替代控制安全逻辑。
 - 不发生电源/电机/驱动过热、堵转或机械撞击。
 
 ## 11. 常见问题排查
@@ -228,4 +252,9 @@ Motor_Stop();
 | 一启动就朝一边猛冲/倒下 | `CENTER_ANGLE` 未校准、编码器方向反、电机线反、传感器安装松动；立即切电源 |
 | 运行一会儿后积分饱和/发热 | 保留原始算法；检查是否一直被扶在区间内但未真正平衡；不要长时间堵转；本阶段不自行加抗饱和或改参数 |
 | OLED 刷新慢/按键延迟 | 软件 I2C 全屏刷新在主循环；急停依赖 1ms 中断角度判断；可用调试器/示波器确认 TIM1 中断仍在运行 |
+| 串口看不到 230400 遥测 | 是否仍按 9600 配置；USB-TTL RXD 是否接 PA9、GND 是否共地、IO 是否 3.3V；是否烧录了第三阶段镜像（bin 35,476 B）；旧 Serial 是否被误启用；PA9 是否有帧突发 |
+| 串口助手显示乱码 | 遥测是 42B 二进制帧，不是文本；切到二进制/HEX 模式并确认 230400 8N1；这通常不是故障 |
+| 上位机 CRC/格式错误或序号缺口 | 先确认 230400 8N1、3.3V TTL 与共地；再查 `Telemetry_GetDiagnostics()` 的 `frames_dropped`、`tx_errors`、环高水位。序号缺口且 `frames_dropped` 增长属于环满丢帧，有别于线路 CRC 错误；详见 telemetry.md 第 4/8 节 |
+| 运行中偶发丢帧/高水位接近 4096B | 主循环长时间未启动发送（OLED 刷新/调试暂停）或 USB-TTL 接收端阻塞；先查主循环与接收端，保持 200Hz/控制周期不变；发送完成中断启动后不依赖主循环续发 |
+| 需要临时使用旧 `Serial_Printf` | 不得与遥测同时使用：旧 Serial 为阻塞发送且共用 USART1 句柄；本阶段无此调用路径。测试后恢复第三阶段基线，勿把阻塞发送放进中断 |
 | 需要从头恢复默认设置 | 重新烧录 `firmware/daolibai.hex`，或核对 `Pendulum_Config.h` 默认值并重新编译 |

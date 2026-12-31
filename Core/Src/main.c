@@ -34,8 +34,8 @@
 #include "Pendulum.h"
 #include "Pendulum_Config.h"
 #include "RP.h"
-#include "Serial.h"
 #include "State.h"
+#include "Telemetry.h"
 #include "Timer.h"
 /* USER CODE END Includes */
 
@@ -113,10 +113,12 @@ int main(void)
    *   1) OLED/LED/Key/RP 初始化；
    *   2) Motor 启动 20kHz PWM 并进入安全停止；
    *   3) Encoder 启动 TIM3 编码器接口；
-   *   4) Serial 启动 9600 波特率接收中断（当前不新增通信协议）；
-   *   5) AD 校准角度传感器；
-   *   6) Pendulum 清空控制状态并保持停机；
-   *   7) 最后启动 TIM1 1ms 中断，避免初始化阶段误触发控制。
+   *   4) AD 校准角度传感器；
+   *   5) Pendulum 清空控制状态并保持停机；
+   *   6) State 初始化四维状态估计；
+   *   7) Telemetry 初始化 230400 8N1 单向遥测发送（不启用 USART1 接收中断）；
+   *   8) 最后启动 TIM1 1ms 中断，避免初始化阶段误触发控制。
+   *   旧 Serial 调试模块保留在仓库中但不初始化，其阻塞发送不得与遥测混用。
    */
   OLED_Init();
   LED_Init();
@@ -124,10 +126,10 @@ int main(void)
   RP_Init();
   Motor_Init();
   Encoder_Init();
-  Serial_Init();
   AD_Init();
   Pendulum_Init();
   State_Init();
+  Telemetry_Init();
   Timer_Init();
   /* USER CODE END 2 */
 
@@ -138,6 +140,12 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    /*
+     * 非阻塞遥测发送泵：每轮主循环至少调用一次；启动第一块后，后续数据由
+     * USART1 发送完成中断链式续发。TIM1 中断里只入队内存，不碰串口。
+     */
+    Telemetry_Process();
+
     /* K1=启动/停止，K2=位置目标 +408，K3=-408，K4=停机且竖直时受控恢复 State */
     KeyNum = Key_GetNum();
     if (KeyNum == 1U)

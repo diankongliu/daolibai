@@ -3,6 +3,7 @@
 #include "Timer.h"
 #include "Pendulum.h"
 #include "State.h"
+#include "Telemetry.h"
 
 /**
   * 函    数：定时中断初始化
@@ -37,5 +38,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         /* 先执行原有控制，再采集状态：不改变 5ms/50ms 控制节奏与运算顺序。 */
         Pendulum_Update1ms();
         State_Update1ms();
+        /* 最后按 5ms 节拍采集遥测；只入队内存，不做串口发送/阻塞等待。 */
+        Telemetry_Task1ms();
     }
 }

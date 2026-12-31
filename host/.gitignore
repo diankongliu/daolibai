@@ -1,0 +1,5 @@
+/recordings/
+/exports/
+/tests/artifacts/
+__pycache__/
+*.py[cod]

@@ -1,0 +1,6 @@
+# 倒立摆遥测上位机运行依赖（Python 3.10+；本仓库在 Python 3.14.4 实测）
+# 已测试版本：PySide6 6.12.1 / pyqtgraph 0.14.0 / pyserial 3.5 / numpy 2.6.0
+PySide6>=6.7,<7
+pyqtgraph>=0.13.7,<1
+pyserial>=3.5,<4
+numpy>=1.25
