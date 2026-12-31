@@ -123,7 +123,7 @@ State host regression tests
   - 模拟源经 `encode_frame` → 同一 `FrameParser`：100 帧正常流字段/范围/θ-编码器与 α-ADC 一致性、故障计数（200 帧：190 成功/CRC 6/格式 3/丢帧 10/缺口 9）、盲区窗口与恢复、故障节奏常量；
   - CSV：28 列固定表头、全部协议字段与 `reserved`、逐通道无效 `nan`、ADC 无效 `nan`、标志/重启元数据、UTF-8 无 BOM/CRLF、float32 `.9g`、流式/空导出/目录错误、记录队列满、故障流端到端；
   - Qt 线程：假串口（230400 8N1）分片读取→解析→存储→停止/关闭、零次 write、打开失败错误；仅 CRC 坏帧/噪声（无成功帧）时解析统计即时刷新；记录线程 50 帧排空写盘/统计/目录错误；导出线程异步写快照。
-- **离屏真实 UI 冒烟**：`python host/tests/ui_smoke.py`（`QT_QPA_PLATFORM=offscreen`，Windows 自动设置 `QT_QPA_FONTDIR=C:\Windows\Fonts`）→ **UI SMOKE PASS**。脚本实际创建 `MainWindow`/QThreads/QTimer/PyQtGraph，验证模拟 200Hz 正常流的数值/四图+PWM、接收频率、独立线程流式记录与 CSV、断开保留会话、故障注入下 α 无效/状态标志/CRC-格式-丢帧统计、断开后导出与 `nan` 行校验、干净关闭；并生成 `build/host_artifacts/` 截图/CSV，`docs/images/telemetry-host-*.png` 为复制件。最近一次运行摘要：正常流 540+ 帧、记录约 150 行、故障导出约 160 行（十余行 α 无效）——具体行数随调度浮动，脚本断言不变量与下限。
+- **离屏真实 UI 冒烟**：`python host/tests/ui_smoke.py`（`QT_QPA_PLATFORM=offscreen`，Windows 自动设置 `QT_QPA_FONTDIR=C:\Windows\Fonts`）→ **UI SMOKE PASS**。脚本实际创建 `MainWindow`/QThreads/QTimer/PyQtGraph，验证模拟 200Hz 正常流的数值/四图+PWM、接收频率、独立线程流式记录与 CSV、断开保留会话、故障注入下 α 无效/红色 PID 告警与警告条/状态标志/CRC-格式-丢帧统计、断开后导出与 `nan` 行校验、状态图 Y 轴自动量程（合成 θ=6.67 rad、α=−1.0 rad 帧仍可见）、干净关闭；并生成 `build/host_artifacts/` 截图/CSV，`docs/images/telemetry-host-*.png` 为复制件。最近一次运行摘要：正常流 540+ 帧、记录约 150 行、故障导出约 160 行（十余行 α 无效）——具体行数随调度浮动，脚本断言不变量与下限。
 - **未覆盖**：真实 STM32/USB-TTL 串口联调（假串口只验证代码路径）、原生 Windows 桌面交互/高 DPI、长时间记录、磁盘写满/休眠/USB 热插拔；离屏冒烟不替代实物验证。可视化界面已通过离屏系统字体渲染截图检查（1480×940）。
 - 上位机测试/命令/CSV/线程模型/限制详见 [host/README.md](../host/README.md)；截图见 [docs/images/](../docs/images/)。
 

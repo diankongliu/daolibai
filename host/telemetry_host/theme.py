@@ -110,6 +110,15 @@ QLabel#flagsLabel {
 QLabel#flagsLabel[clear="true"] {
     color: #6ee7b7;
 }
+QLabel#warningLabel {
+    background: #3a171b;
+    border: 1px solid #7f2b33;
+    border-radius: 7px;
+    color: #fecdd3;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 8px;
+}
 QLabel#recordStatus {
     color: #c6d5e4;
     font-size: 12px;

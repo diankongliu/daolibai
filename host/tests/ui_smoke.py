@@ -36,6 +36,12 @@ except (AttributeError, OSError):
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from telemetry_host.protocol import (  # noqa: E402
+    PID_ADC_SAMPLE_VALID,
+    PID_RUNNING,
+    VALID_ALL,
+    TelemetryFrame,
+)
 from telemetry_host.recorder import CSV_COLUMNS  # noqa: E402
 from telemetry_host.theme import APP_STYLE  # noqa: E402
 from telemetry_host.ui import MainWindow  # noqa: E402
@@ -222,6 +228,11 @@ def main() -> int:
     assert window._channel_widgets["theta"]["badge"].text() == "有效"
     assert "摆杆盲区锁存" in window.flags_label.text()
     assert "不完整" in window._pill_labels["all_valid"].text()
+    # PID 正在运行而 State 不完整：必须显式红色告警，避免误以为状态正常。
+    assert window._pill_labels["pid_running"].text() == "PID 运行中 · 状态不完整"
+    assert window._pill_labels["pid_running"].property("pill") == "bad"
+    assert window.pid_warning_label.isVisible()
+    assert "警告：PID 运行中但 State 数据不完整" in window.pid_warning_label.text()
     assert window._stat_labels["crc_errors"].text() != "0"
     assert window._stat_labels["format_errors"].text() != "0"
     assert window._stat_labels["lost_frames"].text() != "0"
@@ -270,10 +281,43 @@ def main() -> int:
     assert window.export_btn.isEnabled()
     assert window._last_export_summary and str(export_path) in window._last_export_summary
 
+    # ------------------------------------------------------------------
+    # [6] Y 轴自动量程回归：连续角 theta=6.67rad、alpha=-1.0rad 必须可见，
+    #     不能被初始 ±0.3 / ±0.12 量程裁掉（真实板转动横杆时会出现）。
+    # ------------------------------------------------------------------
+    window._reset_session_ui()
+    synthetic = TelemetryFrame(
+        seq=1,
+        timestamp_ms=5,
+        theta=6.6682,
+        theta_dot=0.25,
+        alpha=-1.0,
+        alpha_dot=0.4,
+        pwm_applied=20,
+        adc_raw=1305,
+        encoder_total=433,
+        pid_state=PID_RUNNING | PID_ADC_SAMPLE_VALID,
+        valid_mask=VALID_ALL,
+        status=0,
+        host_mono_ms=1000.0,
+        host_time_iso="2026-12-31T09:00:00.000-08:00",
+    )
+    window._reset_accumulator(synthetic)
+    window._update_plots()
+    window._update_monitor_ui()
+    app.processEvents()
+    theta_range = window._plots["theta"].getViewBox().viewRange()[1]
+    alpha_range = window._plots["alpha"].getViewBox().viewRange()[1]
+    assert theta_range[0] <= 6.6682 <= theta_range[1], theta_range
+    assert alpha_range[0] <= -1.0 <= alpha_range[1], alpha_range
+    assert window._pill_labels["pid_running"].text() == "PID 运行中"
+    assert not window.pid_warning_label.isVisible()
+    print(f"[6] auto Y-range ok: theta={theta_range}, alpha={alpha_range}")
+
     window.close()
     app.processEvents()
     pump(app, 0.15)
-    print("[6] window closed cleanly")
+    print("[7] window closed cleanly")
     print(f"UI SMOKE PASS: normal frames, recording {rows_written} rows, fault stats, export {len(rows)} rows")
     return 0
 

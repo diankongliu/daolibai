@@ -380,6 +380,9 @@ class MainWindow(QMainWindow):
             )
             curve = plot.plot(pen=pg.mkPen(str(channel["color"]), width=2))
             curve.setClipToView(True)
+            # 状态量（尤其 theta 为连续角，可能远超 ±2π；alpha 有效包络可达 ±150°）
+            # 必须自动缩放 Y 轴；初始 setYRange 只用于空图外观，不能把量程固定死。
+            plot.enableAutoRange(axis="y", enable=True)
             self._plots[key] = plot
             self._curves[key] = curve
             grid.addWidget(card, index // 2, index % 2)
@@ -546,6 +549,12 @@ class MainWindow(QMainWindow):
             "status 与 valid_mask。"
         )
         layout.addLayout(grid)
+
+        self.pid_warning_label = QLabel("")
+        self.pid_warning_label.setObjectName("warningLabel")
+        self.pid_warning_label.setWordWrap(True)
+        self.pid_warning_label.setVisible(False)
+        layout.addWidget(self.pid_warning_label)
 
         flags_title = QLabel("异常 / 锁存标志")
         flags_title.setObjectName("muted")
@@ -988,6 +997,8 @@ class MainWindow(QMainWindow):
             _set_pill(widgets["badge"], "—", "idle")
         for key, pill in self._pill_labels.items():
             _set_pill(pill, "PID —" if key == "pid_running" else "—", "idle")
+        self.pid_warning_label.setVisible(False)
+        self.pid_warning_label.setText("")
         self.flags_label.setText("—")
         _set_prop(self.flags_label, "clear", "true")
         self.raw_label.setText("pid_state —   valid_mask —   status —")
@@ -1008,6 +1019,7 @@ class MainWindow(QMainWindow):
             channel = next(ch for ch in CHANNELS if ch["key"] == key)
             lo, hi = channel["range"]  # type: ignore[misc]
             plot.setYRange(float(lo), float(hi), padding=0.0)
+            plot.enableAutoRange(axis="y", enable=True)
         if self._pwm_curve is not None and self._pwm_plot is not None:
             self._pwm_curve.setData([], [])
             self._pwm_plot.setXRange(0.0, PLOT_WINDOW_S, padding=0.0)
@@ -1038,11 +1050,15 @@ class MainWindow(QMainWindow):
                 _set_prop(widgets["value"], "valueState", "invalid")
                 _set_pill(widgets["badge"], "无效", "warn")
 
-        _set_pill(
-            self._pill_labels["pid_running"],
-            "PID 运行中" if frame.pid_running else "PID 已停止",
-            "ok" if frame.pid_running else "idle",
-        )
+        running_but_state_invalid = frame.pid_running and not frame.all_state_valid
+        if running_but_state_invalid:
+            _set_pill(self._pill_labels["pid_running"], "PID 运行中 · 状态不完整", "bad")
+        else:
+            _set_pill(
+                self._pill_labels["pid_running"],
+                "PID 运行中" if frame.pid_running else "PID 已停止",
+                "ok" if frame.pid_running else "idle",
+            )
         _set_pill(
             self._pill_labels["adc_valid"],
             "ADC 采样有效" if frame.adc_sample_valid else "ADC 采样无效",
@@ -1070,7 +1086,19 @@ class MainWindow(QMainWindow):
         )
 
         names = status_flag_names(frame.status)
-        zh_names = [STATUS_ZH.get(name, name) for name in names]
+        zh_names: list[str] = []
+        if running_but_state_invalid:
+            # State 只是数据质量标志，不是安全联锁；PID 仍可能按原始角度运行。
+            # 用独立红色提示条显式提醒这种危险组合，避免把“PID 运行中”误读为状态正常。
+            self.pid_warning_label.setText(
+                "警告：PID 运行中但 State 数据不完整（非安全联锁）。请先按 K1 停机，"
+                "扶正摆杆确认状态有效后再限流启动。"
+            )
+            self.pid_warning_label.setVisible(True)
+        else:
+            self.pid_warning_label.setVisible(False)
+            self.pid_warning_label.setText("")
+        zh_names.extend(STATUS_ZH.get(name, name) for name in names)
         if frame.safety_stop_triggered:
             zh_names.append("保护停机事件（本帧报告）")
         unknown_status = unknown_bits(frame.status, STATUS_BITS)
