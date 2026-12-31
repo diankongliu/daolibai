@@ -1,0 +1,9 @@
+# 固件镜像与预编译库按原始字节保存，避免行尾转换破坏镜像/校验值
+*.hex binary
+*.bin binary
+*.elf binary
+*.lib binary
+*.a binary
+*.pdf binary
+
+# 文本文件由 Git 自动识别；这里不强制 eol，避免改变原参考工程的换行

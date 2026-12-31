@@ -1,0 +1,175 @@
+# 与原标准库工程的差异说明
+
+对照对象：`reference/15-倒立摆`（原始 Keil 标准外设库工程，未修改）。以下区分：
+
+- **保留项**：功能、算法、参数、周期、时序、接口语义；
+- **安全相关改动**：为避免原程序在停机、重启、采样失败、并发访问下的风险而做，单独编号；
+- **其他移植差异**：HAL/CubeMX/工具链带来的结构变化。
+
+## 1. 总体结构差异
+
+| 项目 | 原标准库工程 | 本 HAL 工程 |
+|---|---|---|
+| 外设初始化 | `Hardware/*.c`、`System/Timer.c` 内直接操作寄存器库 | CubeMX 生成的 `MX_GPIO/ADC1/ADC2/TIM1/TIM2/TIM3/USART1_Init` 负责底层配置；模块 `*_Init()` 负责启动、校准、安全初值 |
+| 控制中断 | `main.c` 中直接定义 `TIM1_UP_IRQHandler` | CubeMX 生成的 `TIM1_UP_IRQHandler` → `HAL_TIM_IRQHandler` → `HAL_TIM_PeriodElapsedCallback`（`Timer.c`）→ `Pendulum_Update1ms()`；**无重复中断函数** |
+| 业务逻辑 | 全在 `main.c` 中断/主循环 | 独立到 `other/Pendulum/Pendulum.c`；参数集中到 `Pendulum_Config.h` |
+| 启动顺序 | main 内直接调用各模块 Init | CubeMX 先初始化外设，再按原顺序调用模块 Init，最后启动 TIM1 |
+| 头文件依赖 | `stm32f10x.h`、`stm32f10x_conf.h` | `main.h`/`stm32f1xx_hal.h`；工程中已无标准外设库源码参与编译 |
+| 构建 | Keil MDK 工程 | CMake + Ninja + arm-none-eabi-gcc（STM32CubeMX 的 CMake 目标） |
+| 原始工程 | — | 完整保留在 `reference/15-倒立摆/`，源文件未改动 |
+
+## 2. 严格保留的控制基准
+
+| 项目 | 保留情况 |
+|---|---|
+| 系统时钟 | HSE 8MHz × 9 = 72MHz；APB1=36MHz、APB2=72MHz、ADC 12MHz；Flash 2 等待周期。由验证后的 CubeMX 配置生成，未改主频 |
+| TIM1 | PSC=71、ARR=999、内部时钟、向上计数、更新中断；1ms |
+| TIM2 | PSC=35、ARR=99、PWM 模式 1、高极性、初始 CCR=0；20kHz；PA0 |
+| TIM3 | 编码器 TI12 双通道；PSC=0、ARR=65535；IC1/IC2 滤波 15；IC1 Rising、IC2 Falling；PA6/PA7 上拉 |
+| ADC1/ADC2 | 12MHz ADCCLK；单次、非扫描、软件触发、右对齐、Rank1；采样时间 55.5 周期；ADC1_IN8=PB0，ADC2_IN2..5=PA2..PA5 |
+| USART1 | 9600、8 数据位、1 停止位、无校验、无流控；PA9/PA10；RX 上拉 |
+| 角度 PID | `Kp=0.28, Ki=0.01, Kd=0.36`；目标初值 `CENTER_ANGLE=2010`；`OutMax=100, OutMin=-100` |
+| 位置 PID | `Kp=0.4, Ki=0, Kd=4`；目标初值 0；`OutMax=100, OutMin=-100` |
+| `PID_Update` 算法 | 逐行保留：误差、积分（仅 Ki≠0 累加，否则清零）、微分 `Kd*(Error0-Error1)`、输出限幅；**未加抗积分饱和、未改积分/微分公式、未加 dt 归一化** |
+| 中心区间/安全范围 | `CENTER_ANGLE=2010`、`CENTER_RANGE=500`；严格开区间 `(1510, 2510)`，边界值也停机 |
+| 串级结构 | 角度内环 5ms；位置外环 50ms；同一拍先内后外；`AnglePID.Target = CENTER_ANGLE - LocationPID.Out` |
+| 电机输出 | 角度环 Out 直接转 `int8_t` 给 `Motor_SetPWM`（截断取整，与原隐式转换一致）；符号逻辑正转 AIN1=0/AIN2=1、反转相反 |
+| 位置目标 | K2 +408、K3 -408；限幅 ±4080；K4 保留不用 |
+| OLED | 原 36 个函数/23 个公开 API、显存、显示布局、字模文件、版权注释保留；仅底层引脚与 printf 安全化 |
+| 串口 | 原 API 全部保留；9600；没有新增上层协议、没有周期发送 |
+| 电位器调参 | 接口与计算公式保留，默认关闭；不默认读取/修改 PID |
+| 未加入 | FreeRTOS、强化学习、自动起摆、新的上位机协议 |
+
+## 3. 安全相关改动（单独记录）
+
+以下改动超出“机械搬运”，是为满足安全性/实时性要求而做的必要调整。每项都列出行为影响，便于实物验收与回退判断。
+
+### S1. 明确的安全停机与上电默认停止
+
+- CubeMX 将 PB12/PB13 初始为低、TIM2 未启动且 CCR1=0；`Motor_Init()` 启动 PWM 前先写 CCR1=0，随后调用新增 `Motor_Stop()`。
+- 新增 `Motor_Stop()`：先 `PWM_SetCompare1(0)`，再把 AIN1、AIN2 同时拉低，使 TB6612 处于滑行停止（coast）。
+- 停止状态每个 1ms 都再次调用 `Motor_Stop()`，作为输出级的持续失效保护。
+- **影响**：原程序停止时调用 `Motor_SetPWM(0)`，方向脚为 AIN1=0/AIN2=1（CCR=0，电气上同样无驱动）；本移植停机时两方向脚均为 0。`Motor_SetPWM(0)` 仍保留原方向脚逻辑，以保持接口语义。滑行停止不等于机械刹车，摆杆仍会自然倒下。
+
+### S2. K1 启动门限
+
+- 原程序 K1 无条件翻转 `RunState`，随后 1ms 中断若角度越界会立即停掉；会出现短暂“启动”状态。
+- 本移植 `Pendulum_ToggleRun()` 只有在 **ADC 已校准、最近一次采样有效、角度严格在中心区间内** 时才进入运行；否则保持停止并输出 0。
+- **影响**：在区间外按 K1 不启动（原程序也不会真正运行）；需要先把摆杆扶到中心区间内再松手按 K1。无自动起摆。
+
+### S3. 停止/重启时复位 PID 历史与分频相位
+
+原程序在停止时不清理 `Error0/Error1/ErrorInt/Out`，再次启动会带着旧积分与旧误差，可能造成积分残留、微分冲击；分频计数也不复位。本移植：
+
+- `Pendulum_StopControl()`（K1 停止、角度越界、ADC 失效共用）：
+  - `RunState=0`、`Motor_Stop()`、`LED_OFF()`；
+  - `s_angleLoopCount=0`、`s_positionLoopCount=0`；
+  - `AnglePID.Target` 回到 `CENTER_ANGLE`；
+  - `PID_Reset(&AnglePID, Angle)`、`PID_Reset(&LocationPID, Location)`；
+  - **保留** `LocationPID.Target`（停机期间 K2/K3 预置的位置目标不丢）。
+- `PID_Reset()`：`Actual=当前值`，`Error0=Error1=Target-Actual`，`ErrorInt=0`，`Out=0`；因此重启后第一次 PID 更新没有旧微分冲击/旧积分残留。`PID_Update()` 公式未改。
+- 启动时两个分频计数清零：启动后第 5ms 首次角度环、第 50ms 首次位置环；启动至首个 5ms 保持电机停止。
+- **影响**：重启后的瞬态与原始“带旧状态重启”不同，但这是安全要求；正常连续运行段算法一致。停止时 OLED 的 `Out` 显示 0，而原程序保留上次输出值；`Tar` 角度回中值，位置目标保留。
+
+### S4. ADC 采样失败/超时立即停机
+
+- 原 `AD_GetValue()` 在 `while(EOC == RESET)` 中无限等待；硬件异常会使 1ms 中断卡死，电机停在最后一次输出。
+- 新增 `AD_GetValueChecked()`：先检查 ADC 上电状态，再以 1000 次上限轮询 EOC；失败/超时立即返回 false。`Pendulum_Update1ms()` 在当拍立即停机、复位 PID，**不会用旧角度继续控制**。
+- ADC1 在 `AD_Init()` 中校准并试采一次；校准失败时 `AD_IsReady()=false`，禁止启动。
+- **不在 TIM1 ISR 中使用 HAL 的 tick 超时接口**：TIM1 优先级高于 SysTick，依赖 `HAL_GetTick()` 的超时在 ISR 内可能永不递增。改用固定循环上限；超时后只恢复软件状态，下一拍重试，避免在 ISR 内调用可能依赖 tick 的 `HAL_ADC_Stop()`。
+- **影响**：ADC 偶发失败会使系统停机（安全侧），需确认传感器恢复后重新按 K1；OLED 的 `Act` 保留最后一次有效值用于显示，但该值不再用于控制。传感器断线若仍输出有效电压，ADC 不会报超时，仍依赖中心区间判断，见风险文档。
+
+### S5. 越界检测时序不变且更明确
+
+- 每个 1ms 采样后、PID 更新前检查；边界值 1510/2510 与外侧均立即停机。与原始判断顺序一致（原始也在 PID 前检查）。
+- 若本来停止，越界只继续维持 `Motor_Stop()`，不会误启动。
+
+### S6. 编码器回绕与读取方式
+
+- 原 `Encoder_Get()` 读 CNT 后立即写 0，读取与清零之间可能丢脉冲；本移植用上次计数快照差值 `(int16_t)(now - previous)`，自然处理 0↔65535 回绕，不丢读取窗口脉冲。
+- 计数方向和 TIM3 极性配置完全保留；软件不额外取反。
+- **影响**：正常 1ms 增量下与原语义一致（返回上次调用后的有符号增量）；极高的单拍计数若超过 ±32767 会产生歧义（16 位极限，见风险）。
+
+### S7. 位置累计改为 `int32_t`
+
+- 原 `int16_t Location` 在长期累计后必然溢出；本移植改为 `int32_t`（`Location` 及 PID.Actual 赋值），`Speed` 仍为每次 1ms 的 `int16_t` 增量。
+- **影响**：相同速度下显示/控制值在 int16 范围内时一致；越过 32767 后不再回绕，而是继续按 int32 增长。`Pendulum_Init()` 仍将位置清零。
+
+### S8. 共享变量与临界区
+
+- `RunState`、`Angle`、`Speed`、`Location`、ADC 状态、按键/串口共享标志加 `volatile`；主循环对 PID/目标/状态的写与一致快照读取放入短临界区（`Critical_Enter/Exit`，保存/恢复 PRIMASK）。
+- `Pendulum_GetSnapshot()` 在临界区复制参数、目标、输出、测量值；OLED 只读快照，不直接读取半更新结构。
+- K2/K3 的位置目标修改、PID 调参也走临界区；`Key_GetNum`、`Serial_Get*`、`AD_*` 对共享变量的访问均有保护。
+- **影响**：主循环被 TIM1 抢占的短窗口内数据一致；关闭中断的时间仅为内存复制/短计算，不包含 OLED/串口/ADC2 阻塞操作。
+
+### S9. PWM 输出双重限幅
+
+- PID 输出在 `PID_Update()` 内限幅 ±100；`Motor_SetPWM()` 再次限幅 -100..100（防止 `-128` 取反溢出），`PWM_SetCompare1()` 再次将 CCR 限幅 0..100。
+- **影响**：正常 PID 输出范围与原程序一致；异常/误调用不会输出 >100% 占空比。
+
+### S10. 中断优先级调整
+
+- 原标准库：`NVIC_PriorityGroup_2`，USART1 抢占 1、TIM1 抢占 2（串口可抢占控制定时器）。
+- 本移植：`NVIC_PRIORITYGROUP_4`，TIM1 抢占 0、USART1 抢占 1、SysTick 15。
+- **影响**：1ms 控制中断最高优先级，串口回调不会延迟控制；OLED/串口发送仍在主循环。若后续加入更高实时性外设需重新评估优先级。
+
+### S11. 初始化错误与硬件异常关断
+
+- `Error_Handler()` 在关中断后调用 `Motor_Stop()`、`LED_OFF()` 再停机（例如 PWM/编码器/定时器启动失败）。
+- NMI/HardFault/MemManage/BusFault/UsageFault 处理函数中调用 `Fault_SafeStop()`：直接写 `TIM2->CCR1=0`、复位 AIN1/AIN2、PC13 置高，**不依赖 HAL、库函数或栈**，尽量在栈溢出/内存破坏等异常下撤销电机驱动。
+- **影响**：异常后系统仍停在死循环（无看门狗/复位恢复），但电机不再保持故障前 PWM；此为额外安全层，不替代硬件急停。
+
+### S12. 栈/堆提升与浮点格式化
+
+- `OLED_Printf` 需显示 `%f`。CMake 增加 `-Wl,-u,_printf_float`；newlib-nano 的浮点 `printf` 通过 `_dtoa_r` **使用 `malloc`**，因此堆从 512B 提升到 **1KB**；同时栈从 1KB 提升到 **4KB**（`ProjectManager.StackSize=0x1000`、`HeapSize=0x400`）。
+- **影响**：Flash/RAM 占用上升（Release Flash 32,568B、RAM 7,488B，含栈/堆预留）；未在实物上测栈高水位，见风险文档。
+
+### S13. OLED 字符串格式化防溢出
+
+- `OLED_Printf()` 保留 256 字节缓冲区与全部格式字符串，将 `vsprintf` 改为 `vsnprintf(String, sizeof(String), ...)`；超过 255 字符会安全截断，而不是越界写内存。
+- `OLED_GPIO_Init()` 不再重复配置 GPIO/RCC，只做 100ms 上电等待与释放总线；PB8/PB9 开漏、初始高由 CubeMX 配置。
+- **影响**：正常 PID 显示内容不变；上电等待由原来的忙等循环改成 `HAL_Delay(100)`（约 100ms）；显示/绘图/字模逻辑未改。
+
+### S14. 串口健壮性
+
+- 发送 `HAL_UART_Transmit` 每字节 100ms 超时（原为死等 TXE）；超时返回值被忽略，保留 void API。
+- 接收改为 `HAL_UART_Receive_IT` + `HAL_UART_RxCpltCallback` 重新 arm；增加 `HAL_UART_ErrorCallback` 清 PE/FE/NE/ORE 并恢复接收。
+- `Serial_Printf` 用 `vsnprintf` 防 100 字节缓冲溢出；`Serial_SendString` 索引改 `uint16_t` 防 >255 字节回绕；`Serial_GetRxFlag/Data` 加临界区。
+- GCC printf 重定向改用 `__io_putchar`（保留 `syscalls.c` 的弱 `_write`）；原 Keil `fputc` 移除。
+- **影响**：API 不变；无新协议；不用于 TIM1 ISR。收发时序/回调在实物上未验证。
+
+### S15. 电位器采样超时与恢复
+
+- `RP_GetValue()` 从无限等待改为 10ms 超时；超时/失败返回 0，并 `HAL_ADC_Stop` 恢复 READY；非法通道号直接返回 0（原程序会沿用上一次通道配置）。
+- 每次调用都会重新配置通道、Rank1、55.5 周期采样；成功路径也会 Stop，保证下一次可独立启动。
+- **影响**：仅可选调参路径使用；默认关闭，不影响控制基准。`RP_Init()` 仍执行 ADC2 校准。
+
+## 4. 非安全/结构性的移植差异
+
+1. **函数命名/语义**：核心模块函数名保留；新增 `Motor_Stop`、`PID_Reset`、`AD_GetValueChecked/IsReady/GetErrorCount`、`RP_IsReady`、`Key_GetState`、`Pendulum_*`、`Fault_SafeStop`、`__io_putchar`。`AD_GetValue()` 仍返回 uint16_t，但失败时返回最近有效值，控制层必须使用 `AD_GetValueChecked()`。
+2. **按键模块**：扫描静态变量从函数内 static 移到文件级 static，以便 `Key_Init()` 统一复位；20ms 分频、松手触发、优先级 K1>K2>K3>K4 不变。`Key_Tick()` 仍由 1ms 中断调用。
+3. **LED**：`LED_Turn()` 用 `HAL_GPIO_ReadPin` 替代读 ODR；推挽输出下等价。LED 的运行时控制在 `Pendulum` 启动/停止临界区内完成，而非主循环轮询。
+4. **主循环**：无 LED 操作；读按键→处理→可选 RP→快照→OLED。OLED 全屏刷新仍在主循环，与原始慢刷新特性一致；控制不依赖主循环。 
+5. **键码变量**：原全局 `KeyNum` 改为 main.c 内 `static uint8_t KeyNum`，只影响可见性，不影响行为。
+6. **timer 回调**：控制代码不再写在 `main.c` 的 `TIM1_UP_IRQHandler` 中；`Timer.c` 中 `HAL_TIM_PeriodElapsedCallback` 是唯一入口。CubeMX 生成的 `TIM1_UP_IRQHandler` 是唯一中断定义。 
+7. **main 启动顺序**：在 AD_Init 后增加 `Pendulum_Init()`；Timer 仍最后启动；`MX_*_Init` 由 CubeMX 在 USER CODE 2 之前调用。模块 Init 不再重复配置 GPIO/时钟/外设。
+8. **OLED**：底层 `GPIO_WriteBit` → `HAL_GPIO_WritePin`；`RCC`/GPIO 初始化删除；100ms 延时；`vsnprintf`；其余与原版逐行一致（字模未改）。
+9. **Serial**：接收中断从模块内自定义 `USART1_IRQHandler` 改为 HAL 回调；`fputc` → `__io_putchar`；`vsprintf`→`vsnprintf`；索引类型/超时/错误恢复见 S14。
+10. **RP**：初始化只校准 ADC2；每次采样重新配置通道并 Stop；非法 n 返回 0；见 S15。
+11. **PWM/Motor**：`PWM_SetCompare1` 增加 0..100 限幅；`Motor_SetPWM` 增加 -100..100 限幅；`Motor_Stop` 新增；`PWM_Init`/`Encoder_Init` 启动失败进入 Error_Handler。
+12. **CMake/链接**：`CMakeLists.txt` 显式列出 `other/` 源文件与包含路径；`-Wl,-u,_printf_float`；后处理生成 `.hex/.bin`；`OLED_Data.c` 用源文件属性关闭原始大括号初始化警告（数据未改）；链接脚本栈/堆调整。CubeMX 源列表由 `cmake/stm32cubemx/CMakeLists.txt` 管理。
+13. **CubeMX 配置**：在用户原有空工程（仅 RCC/SYS）上扩展，新增 ADC/TIM/USART/GPIO；未重建工程；`.ioc` 保持 RCC 72MHz、SYS Systick、SWD 等原配置。USART RX 上拉与原始 IPU 一致。
+14. **生成代码警告**：CubeMX CLI 日志会有与 MCU 无关的 `VP_RIF_VS_RIF1` 提示（原空工程同样出现），生成文件正确；不属于工程编译警告。最终 Release/Debug 编译均 0 警告。
+
+## 5. 保留但尚未修复的原始特性/问题
+
+- **无抗积分饱和**：`PID_Update` 保留原始积分方式；位置环 Ki=0，角度环 Ki=0.01。长时间大误差时角度积分仍可能累积（输出限幅），仅靠停机/重启复位，不改变算法。详见风险文档。
+- **K2/K3 运行中修改目标**：与原程序一样，外环 Kd=4 会对目标阶跃产生微分响应（可能瞬时饱和）；本阶段不改变该算法行为。建议首次实机在停机状态预置目标或谨慎操作。
+- **速度/角度无软件滤波**：保留原始直接采样；ADC 噪声与机械抖动可能引起电流/力矩抖动。
+- **无自动起摆**：K1 只能在摆杆位于中心区间内时启动；需要人工扶正。
+- **无看门狗/故障记录/自动恢复**：异常处理仅尽力关断；需断电/复位恢复。
+- **主循环 OLED 慢刷新**：软件 I2C 全屏刷新占用主循环；K1/K2/K3 读取与显示刷新会被人机界面延迟，但安全停机由 TIM1 保证。
+- **串口保持 9600 且无新协议**：现有收发 API 可用，但本阶段不用于控制/遥测；不能把 `Serial_*` 放到 ISR。
+- **原始 OLED 1.3 寸注释**：`OLED_SetCursor()` 内 `X += 2` 仍注释；本套件 0.96 寸 SSD1306 适用，若换 SH1106 1.3 寸屏需按原注释调整。
+- **位置目标 ±4080 是软件限位**：机械限位/线缆仍需物理保护。
+- **电机功率级/电流保护**：TB6612 STBY、供电、过流、机械限位不在固件范围内。
