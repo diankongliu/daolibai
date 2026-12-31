@@ -1,17 +1,13 @@
-# 主机端控制逻辑回归测试
+# 主机端回归测试
 
-本目录的测试针对 `Pendulum.c` 与 `PID.c` 的**纯控制逻辑**，用桩函数替换 ADC、编码器、按键、LED 和电机驱动，不依赖 STM32 硬件。它用于在无实物时核对：
+本目录有两套**纯逻辑**测试，用桩函数替换 ADC、编码器、按键、LED 和电机驱动，不依赖 STM32 硬件：
 
-- 默认 PID 参数与目标值（0.28/0.01/0.36、0.4/0/4、中值 2010）；
-- K1 启动门限：ADC 已校准、采样有效、角度严格在 (1510, 2510) 内；
-- 1ms 任务、5ms 角度环、50ms 位置环的分频与“内环先、外环后”顺序；
-- 串级 PID 输出数值与原始公式一致（含积分累加、微分项、输出限幅）；
-- K2/K3 位置目标 ±408 步进与 ±4080 限幅；
-- 超限/ADC 失效立即停机、PID 积分与误差历史复位、重启无残留冲击；
-- 位置累计使用 `int32_t`；
-- 每 1ms 调用 `Key_Tick()`。
+| 测试 | 覆盖 |
+|---|---|
+| `test_pendulum.c` | 原 PID/串级控制状态机、5/50ms 时序、目标、停机复位、PID 公式（150 项） |
+| `test_state.c` | 新增四维状态换算、窗口/低通、首次差分、ADC 失效、盲区/包络/跳变/尖峰锁存、近竖直武装、间隙阈值缩放、恢复与快照（188 项） |
 
-**不覆盖**：GPIO/ADC/TIM/UART 的实际寄存器配置、真实中断抢占、OLED 软件 I2C 时序、编码器硬件计数方向、电机功率级与机械稳定性。这些必须在实物上验证，见 `docs/hardware-test.md`。
+**不覆盖**：GPIO/ADC/TIM/UART 的实际寄存器配置、真实中断抢占、OLED 软件 I2C 时序、编码器硬件计数方向、电机功率级、机械稳定性、真实盲区浮空电压，以及 DWT 的实物耗时测量。这些需在目标板上验证，见 `docs/hardware-test.md` 与 `docs/state.md`。
 
 ## 运行方法
 
@@ -19,20 +15,52 @@
 
 ```bash
 mkdir -p build/host_tests
+
+# 1) 原控制逻辑
 gcc -std=c11 -Wall -Wextra \
   -Itests/host/stubs -Iother/Common -Iother/Pendulum -Iother/PID \
   -Iother/AD -Iother/Encoder -Iother/Key -Iother/LED -Iother/Motor \
   tests/host/test_pendulum.c other/Pendulum/Pendulum.c other/PID/PID.c \
   -o build/host_tests/test_pendulum
 ./build/host_tests/test_pendulum
+
+# 2) State 状态采集（需同时链接真实 Pendulum.c/PID.c，因为 State 从 Pendulum 快照取数据）
+gcc -std=c11 -Wall -Wextra \
+  -Itests/host/stubs -Iother/Common -Iother/State -Iother/Pendulum -Iother/PID \
+  -Iother/AD -Iother/Encoder -Iother/Key -Iother/LED -Iother/Motor \
+  tests/host/test_state.c other/Pendulum/Pendulum.c other/PID/PID.c other/State/State.c \
+  -lm -o build/host_tests/test_state
+./build/host_tests/test_state
 ```
 
-期望输出最后一行：`150 checks, 0 failures`，退出码为 0。
+期望输出：
+
+- `test_pendulum`：`150 checks, 0 failures`
+- `test_state`：`188 checks, 0 failures`
+
+合计 `338 checks`。
+
+## State 测试覆盖的键用例
+
+- 初始状态、通道单位、`Location=±102/408` 对应 `±π/2` / `2π`（开启 wrap 时为 0）；
+- 第一个有效 `alpha` 样本 `alpha_dot` 无效；第二个样本首差分直接初始化 LPF；
+- 第三/第四个样本的原始差分与一阶低通数值（`alpha=1-exp(-2πfcT)`）；
+- `theta_dot` 的前 9 个 1ms 样本无效，第 10 个窗口填满后有效，数值与 10ms 平均、LPF 对照；
+- 单拍编码器增量 13 > 12 counts/ms 的尖峰：theta/theta_dot 锁存无效、窗口清零；必须 State_Reset，下一拍 theta 才从 Location 重建、10ms 后 theta_dot 恢复；
+- ADC 转换失败一拍：alpha/alpha_dot 无效、theta 不受影响、恢复后首拍只重建 alpha、第二拍重建速度；跨间隙大跳变仍触发锁存；
+- ADC 连续失效 5 拍后移动 200 码（0.284 rad < 5×0.1 rad）：按间隙拍数缩放阈值后正常恢复，不误锁存；
+- 启动/Reset 后近竖直武装：典型盲区浮空值 1883 不直接成为有效 alpha；进入 ±64 码窗口后才输出 alpha；
+- 工作包络：以 50 码/拍缓慢越过 150°（单拍不触发跳变）时被包络锁存，锁存后回中值仍无效；
+- 盲区边界（raw=4）锁存，此后 raw=1883 这类“看似正常的盲区中值”仍保持无效；`State_Reset` 后重建；
+- 80 码/1ms（≈0.1135 rad/1ms > 0.1 rad）摆角跳变锁存；必须显式 Reset；
+- `State_CalibrateThetaZero()` 只改 State 零点，不改 `Location`；直接调用 `State_Update1ms()` 不触发任何 AD/Encoder 读取；
+- `sample_count` 递增、`State_Reset` 保留计数、各 `valid_mask`/`status` 位。
 
 ## 本次执行记录
 
 - 编译器：TCC 0.9.27（x86_64 Windows，主机端测试用；不是 ARM 固件工具链）
-- 结果：`150 checks, 0 failures`
+- `test_pendulum`：`150 checks, 0 failures`（`test_state` 改动前后均通过）
+- `test_state`：`188 checks, 0 failures`
 - 构建目录 `build/host_tests/` 已由 `.gitignore` 忽略，测试二进制不入库。
 
-桩头文件 `stubs/stm32f1xx_hal.h` 只提供 `Critical.h` 所需的 PRIMASK 内建空实现；主机测试为单线程，真实临界区与中断抢占安全性需结合代码审查和实物测试确认。
+桩头文件 `stubs/stm32f1xx_hal.h` 只提供 `Critical.h` 所需的 PRIMASK 内建空实现；主机测试为单线程，真实临界区与中断抢占安全性需结合代码审查和实物测试确认。`test_state.c` 的 ADC 失效/盲区/尖峰是用桩数据模拟的，不能替代真实传感器盲区与 DWT 耗时测试。

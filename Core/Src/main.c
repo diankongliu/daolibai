@@ -35,6 +35,7 @@
 #include "Pendulum_Config.h"
 #include "RP.h"
 #include "Serial.h"
+#include "State.h"
 #include "Timer.h"
 /* USER CODE END Includes */
 
@@ -126,6 +127,7 @@ int main(void)
   Serial_Init();
   AD_Init();
   Pendulum_Init();
+  State_Init();
   Timer_Init();
   /* USER CODE END 2 */
 

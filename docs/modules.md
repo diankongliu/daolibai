@@ -8,6 +8,7 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
   TIM1_UP_IRQHandler ───▶ │ → HAL_TIM_IRQHandler(&htim1)  │
                          │ → Timer.c 回调                │
                          │ → Pendulum_Update1ms()        │
+                         │ → State_Update1ms()           │
                          └──────────────┬───────────────┘
                                         │
        ┌────────────────────────────────┼────────────────────────────────┐
@@ -48,11 +49,12 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | `other/LED` | `LED.c/.h` | `LED_Init`、`LED_ON`、`LED_OFF`、`LED_Turn` | PC13 低电平点亮 |
 | `other/OLED` | `OLED.c/.h`、`OLED_Data.c/.h` | `OLED_Init`、`OLED_Printf`、`OLED_Update` 及全部原始显示/绘图 API | 软件 I2C OLED 驱动与字模（江协原版 HAL 化） |
 | `other/Serial` | `Serial.c/.h` | `Serial_Init`、`Serial_Send*`、`Serial_Printf`、`Serial_GetRxFlag/Data`、`__io_putchar` | USART1 收发、HAL 回调、GCC printf 重定向 |
-| `other/Timer` | `Timer.c/.h` | `Timer_Init`、`HAL_TIM_PeriodElapsedCallback` | 启动 TIM1 更新中断，并把回调接到 `Pendulum_Update1ms()` |
+| `other/State` | `State.c/.h`、`State_Config.h` | `State_Init`、`State_Update1ms`、`State_GetSnapshot`、`State_IsFullyValid`、`State_Reset`、`State_CalibrateThetaZero` | 第二阶段：四维状态估计、滑动窗口/低通、盲区/异常锁存、线程安全快照；详见 [state.md](state.md) |
+| `other/Timer` | `Timer.c/.h` | `Timer_Init`、`HAL_TIM_PeriodElapsedCallback` | 启动 TIM1 更新中断，先调用 `Pendulum_Update1ms()`，再调用 `State_Update1ms()` |
 | `other/Common` | `Critical.h`、`FaultStop.h` | `Critical_Enter/Exit`、`Fault_SafeStop` | 短临界区、硬件异常时的直接寄存器停机 |
 | `Core` | `main.c`、`gpio.c`、`tim.c`、`adc.c`、`usart.c`、`stm32f1xx_it.c` 等 | CubeMX `MX_*_Init` | 外设底层配置；`main.c` USER CODE 做模块启动与显示循环 |
 | `CMakeLists.txt` | — | — | 加入 `other/` 源文件、包含路径、`_printf_float`、HEX/BIN 后处理 |
-| `tests/host` | `test_pendulum.c`、`stubs/` | 主机端测试 | 验证控制状态机与 PID 数学，不依赖硬件 |
+| `tests/host` | `test_pendulum.c`、`test_state.c`、`stubs/` | 主机端测试 | 验证控制状态机/PID 数学与 State 状态估计，不依赖硬件 |
 
 > 原模块函数名、参数及主要语义均保留：`Motor_SetPWM(int8_t)`、`PWM_SetCompare1(uint16_t)`、`Encoder_Get()`、`AD_GetValue()`、`RP_GetValue(uint8_t)`、`Key_GetNum()`、`Key_Tick()`、`LED_*`、`OLED_*`、`Serial_*`、`PID_Update(PID_t *)`。新增接口在原名旁明确标注。
 
@@ -79,7 +81,8 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | 7 | `Serial_Init()` | 启动 USART1 单字节接收中断 |
 | 8 | `AD_Init()` | ADC1 校准并试采一次 |
 | 9 | `Pendulum_Init()` | 清全局状态、PID 历史、分频计数；确保停机、LED 灭 |
-| 10 | `Timer_Init()` | 清 TIM1 标志、计数器并启动更新中断 |
+| 10 | `State_Init()` | 第二阶段：计算滤波系数/常量，清零 State 历史、锁存与武装状态；不读外设 |
+| 11 | `Timer_Init()` | 清 TIM1 标志、计数器并启动更新中断 |
 
 最后启动 TIM1，保证初始化阶段不会误触发控制。`Error_Handler()` 会先关中断并调用 `Motor_Stop()`/`LED_OFF()`；NMI/HardFault/MemManage/BusFault/UsageFault 处理函数中调用 `Fault_SafeStop()`（直接写寄存器，不依赖 HAL/栈）。
 
@@ -162,7 +165,7 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 
 ### 6.1 中断内/外边界
 
-- **TIM1 ISR（最高优先级）**：只允许 `Key_Tick`、ADC1 有界采样、TIM3 CNT 读取、位置累加、PID 浮点运算、PWM/方向脚/GPIO 写、状态复位。**没有** OLED、串口发送、`HAL_Delay`、`HAL_ADC_PollForConversion`、`printf`。
+- **TIM1 ISR（最高优先级）**：先执行既有控制（`Key_Tick`、ADC1 有界采样、TIM3 CNT 读取、位置累加、PID 浮点运算、PWM/方向脚/GPIO 写、状态复位），再执行 `State_Update1ms()`（只读 Pendulum 快照/Speed 做状态估计）。**没有** OLED、串口发送、`HAL_Delay`、`HAL_ADC_PollForConversion`、`printf`。
 - **主循环**：OLED 软件 I2C、串口发送、K1/K2/K3 键码处理、可选 ADC2 调参、快照显示。TIM1 可随时抢占主循环，所以这些慢操作不会延迟 1ms 控制。
 - **USART1 ISR**（优先级 1）：`HAL_UART_IRQHandler`，HAL 回调只做保存字节/置标志/重新 arm；不做发送和格式化。
 - **SysTick**（优先级 15）：HAL 时基；不会抢占 TIM1。
@@ -182,6 +185,7 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | OLED 显存 `OLED_DisplayBuf` | 主循环 | 主循环 | 仅主循环访问 |
 | 编码器上次数值 | TIM1 ISR | ISR | 无并发；`Encoder_Init()` 在 Timer 启动前 |
 | RP 状态/调参输入 | 主循环 | 主循环；PID 参数经临界区 setter 写入 | 主循环独占，setter 临界区 |
+| State 内部四维状态、滤波/窗口/锁存、DWT 统计 | TIM1 ISR（`State_Update1ms`）；`State_Reset/Calibrate` 在临界区写 | `State_GetSnapshot` 在临界区读；`State_IsFullyValid` 临界区读 | 独立短临界区；State 不写 Pendulum 数据；仅供数据质量标志，不参与 PID 联锁 |
 
 > `AnglePID`/`LocationPID` 作为兼容/调试变量对外可见，但**主循环不要直接写/读它们**；请使用 `Pendulum_*` API。`Critical_Enter/Exit` 保存并恢复 PRIMASK，可在中断上下文嵌套调用。
 
@@ -267,3 +271,10 @@ OLED_Printf × 14 → OLED_Update()
 - `RP_Init()` 校准失败只影响可选调参（`RP_GetValue` 返回 0）。
 - `Serial_Init()` 接收启动失败被忽略（串口不参与控制）；发送超时忽略返回值，保留无返回值 API。
 - 主机回归测试覆盖控制状态机与 PID 数学，详见 [tests/host/README.md](../tests/host/README.md)；它不能替代硬件外设/电气验证。
+
+## 11. 第二阶段：State 状态采集集成
+
+- `State_Update1ms()` 接在 `Pendulum_Update1ms()` **之后**、同一个 TIM1 1ms 回调中；不改变 5ms/50ms 分频、PID 顺序、电机输出或 OLED。State 统计/锁存失败不会自动停电机，仍由原 `Pendulum` 安全逻辑负责；上层采集必须检查 `valid_mask/status`。
+- 状态向量、公式、盲区/武装/包络/跳变/尖峰/间隙处理、参数标定、DWT 计时与修改清单详见 [state.md](state.md)。
+- 接入后的 TIM1 总 ISR 时长会增加（粗略估算 State 约 20–40µs，需 DWT 实测）；由于控制先执行，5/50ms 本拍控制计算不受 State 影响，但必须保证 ISR 总时长 <1ms。
+- 新增测试 `test_state.c`（188 项）与 `test_pendulum.c`（150 项），合计 338 项；详见 [tests/host/README.md](../tests/host/README.md)。

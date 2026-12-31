@@ -2,6 +2,8 @@
 
 本文记录本移植工程实际生成并编译的硬件配置。配置源为 [daolibai.ioc](../daolibai.ioc)，生成代码位于 `Core/Src`、`Core/Inc`，时钟与引脚均可由 CubeMX 重新生成。
 
+第二阶段 `State` 状态采集**未新增任何外设或引脚**：只复用 TIM1 1ms 节拍、ADC1_IN8（摆杆角度）与 TIM3（横杆编码器）经 Pendulum 汇总的数据；`.ioc` 无变化。
+
 ## 1. 主控与时钟
 
 - MCU：STM32F103C8T6（LQFP48，64KB Flash / 20KB RAM）。

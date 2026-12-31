@@ -2,6 +2,7 @@
 #include "tim.h"
 #include "Timer.h"
 #include "Pendulum.h"
+#include "State.h"
 
 /**
   * 函    数：定时中断初始化
@@ -33,6 +34,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim == &htim1)
     {
+        /* 先执行原有控制，再采集状态：不改变 5ms/50ms 控制节奏与运算顺序。 */
         Pendulum_Update1ms();
+        State_Update1ms();
     }
 }
