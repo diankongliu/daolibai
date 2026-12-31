@@ -113,7 +113,7 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
   - K1 → `Pendulum_ToggleRun()`；
   - K2 → `Pendulum_TargetPositionStep(+408)`；
   - K3 → `Pendulum_TargetPositionStep(-408)`；
-  - K4 → 忽略（原程序未使用）。
+- K4 → 调用受控 `State_Reset()`：仅当 PID 停止、ADC 当前有效且摆杆位于近竖直有效窗口（`CENTER_ANGLE ±64` 码）时清除 State 锁存；否则拒绝；不启动电机/不改变 RunState/LED。
 - 位置目标在临界区内做浮点累加并限幅 ±4080，保持与原程序相同的 408/圈和 10 圈上限。
 - K2/K3 在停止和运行状态下都有效（与原程序一致）；停止时修改的目标会保留到下次启动。
 - 运行中修改位置目标不会重置外环 PID 历史，因此位置环 Kd=4 会对目标阶跃产生原算法应有的微分响应；未改用新 PID 算法。
@@ -185,7 +185,7 @@ TIM1 更新中断 (1ms, prio 0)│ Core/stm32f1xx_it.c          │
 | OLED 显存 `OLED_DisplayBuf` | 主循环 | 主循环 | 仅主循环访问 |
 | 编码器上次数值 | TIM1 ISR | ISR | 无并发；`Encoder_Init()` 在 Timer 启动前 |
 | RP 状态/调参输入 | 主循环 | 主循环；PID 参数经临界区 setter 写入 | 主循环独占，setter 临界区 |
-| State 内部四维状态、滤波/窗口/锁存、DWT 统计 | TIM1 ISR（`State_Update1ms`）；`State_Reset/Calibrate` 在临界区写 | `State_GetSnapshot` 在临界区读；`State_IsFullyValid` 临界区读 | 独立短临界区；State 不写 Pendulum 数据；仅供数据质量标志，不参与 PID 联锁 |
+| State 内部四维状态、滤波/窗口/锁存、DWT 统计 | TIM1 ISR（`State_Update1ms`）；受控 `State_Reset`/`Calibrate` 在临界区写 | `State_GetSnapshot` 在临界区读；`State_IsFullyValid` 临界区读 | 独立短临界区；State 不写 Pendulum 数据；仅供数据质量标志，不参与 PID 联锁；`State_Reset` 需停机+ADC有效+近竖直 |
 
 > `AnglePID`/`LocationPID` 作为兼容/调试变量对外可见，但**主循环不要直接写/读它们**；请使用 `Pendulum_*` API。`Critical_Enter/Exit` 保存并恢复 PRIMASK，可在中断上下文嵌套调用。
 
@@ -248,7 +248,7 @@ Key_GetNum()
   ├ K1 → Pendulum_ToggleRun()
   ├ K2 → Pendulum_TargetPositionStep(+408)
   ├ K3 → Pendulum_TargetPositionStep(-408)
-  └ K4 → 忽略
+  └ K4 → State_Reset()（仅停机 + ADC有效 + 近竖直窗口；失败不清锁存/不启动电机）
 （可选 RP 调参，默认不编译）
 Pendulum_GetSnapshot()
 OLED_Printf × 14 → OLED_Update()
@@ -277,4 +277,4 @@ OLED_Printf × 14 → OLED_Update()
 - `State_Update1ms()` 接在 `Pendulum_Update1ms()` **之后**、同一个 TIM1 1ms 回调中；不改变 5ms/50ms 分频、PID 顺序、电机输出或 OLED。State 统计/锁存失败不会自动停电机，仍由原 `Pendulum` 安全逻辑负责；上层采集必须检查 `valid_mask/status`。
 - 状态向量、公式、盲区/武装/包络/跳变/尖峰/间隙处理、参数标定、DWT 计时与修改清单详见 [state.md](state.md)。
 - 接入后的 TIM1 总 ISR 时长会增加（粗略估算 State 约 20–40µs，需 DWT 实测）；由于控制先执行，5/50ms 本拍控制计算不受 State 影响，但必须保证 ISR 总时长 <1ms。
-- 新增测试 `test_state.c`（188 项）与 `test_pendulum.c`（150 项），合计 338 项；详见 [tests/host/README.md](../tests/host/README.md)。
+- 新增测试 `test_state.c`（243 项）与 `test_pendulum.c`（150 项），合计 393 项；新增覆盖 ADC 缺失 N 拍→N+1 周期阈值边界、K4/`State_Reset` 的停机/近竖直/ADC 有效门限及不启动电机；详见 [tests/host/README.md](../tests/host/README.md)。

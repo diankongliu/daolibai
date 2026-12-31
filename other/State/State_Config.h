@@ -78,19 +78,20 @@
  */
 #define STATE_ALPHA_VALID_ENVELOPE_RAD      2.618f
 /*
- * ADC 短暂失效后恢复时，跳变阈值按失效拍数放大（每拍仍按 MAX_RATE_RAD_S 计），
- * 最多放大到该拍数，避免几毫秒 ADC 丢失期间的真实运动被误判为跳变锁存。
- * 超过该拍数后阈值封顶；盲区浮空值与历史角度的巨大跳变仍会触发锁存。
+ * ADC 短暂失效后恢复时：若连续丢失 N 个采样，上一有效样本到恢复样本的实际
+ * 间隔为 (N+1) 个采样周期；跳变阈值按 min(N+1, 本宏) 个周期放大（每个周期
+ * 仍按 MAX_RATE_RAD_S 计）。默认 10 表示最多放宽到 10×0.1=1.0 rad，超出封顶，
+ * 避免几毫秒丢失期间的正常运动被误判，同时防止阈值无限放大而接受盲区跳变。
  * 范围 1..32。
  */
 #define STATE_ALPHA_MAX_GAP_MS              10U
 /*
- * 启动/Reset 后的“近竖直武装窗口”：
+ * 启动/Reset 后的“近竖直武装窗口”，同时是 K4 受控恢复的门限：
  * alpha 只有在 ADC 落在 CENTER_ANGLE ± 该值（约 ±5.2° @64 码）内才开始有效。
  * 目的：降低上电/Reset 时摆杆正处下方盲区、浮空 ADC 恰好落在中段却被当成
  *       有效初值的概率；同时保证正常竖直启动时 1 个样本内即开始输出有效 alpha。
- * 若实际应用需要在其他姿态初始化，可增大该窗口或设为 0 关闭窗口
- * （关闭后首次任意有效区样本即武装，但盲区上电歧义只能靠操作流程保证）。
+ * 该窗口必须为正且不可关闭：alpha 重新武装和 K4 恢复都要求摆杆处于此近竖直
+ * 有效区；需要更大容差时可增大幅值，但必须重新评估盲区误武装风险。
  * 注意：这不是盲区的绝对判据；盲区浮空值若恰好落入该窗口仍可能被误武装。
  */
 #define STATE_ALPHA_ARM_WINDOW_COUNTS       64U
@@ -136,8 +137,8 @@
 #if (STATE_ALPHA_ADC_RAIL_GUARD > 512U)
 #error "STATE_ALPHA_ADC_RAIL_GUARD is too large"
 #endif
-#if (STATE_ALPHA_ARM_WINDOW_COUNTS > 2048U)
-#error "STATE_ALPHA_ARM_WINDOW_COUNTS is too large"
+#if (STATE_ALPHA_ARM_WINDOW_COUNTS < 1U) || (STATE_ALPHA_ARM_WINDOW_COUNTS > 2048U)
+#error "STATE_ALPHA_ARM_WINDOW_COUNTS must be in 1..2048 (arming and K4 recovery)"
 #endif
 #if (STATE_ALPHA_MAX_GAP_MS < 1U) || (STATE_ALPHA_MAX_GAP_MS > 32U)
 #error "STATE_ALPHA_MAX_GAP_MS must be in 1..32"

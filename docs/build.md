@@ -42,23 +42,23 @@ cmake --build --preset Debug --clean-first
 ```text
 Memory region         Used Size  Region Size  %age Used
              RAM:        7584 B        20 KB     37.03%
-           FLASH:       33844 B        64 KB     51.64%
+           FLASH:       33924 B        64 KB     51.76%
 
 Linking C executable daolibai.elf
 ```
 
 - 构建状态：**成功，0 警告、0 错误**（42 个编译/链接步骤 clean build，含第二阶段 State）。
-- RAM 7,584 B 包含栈预留 4,096 B + 堆预留 1,024 B；Flash 33,844 B / 65,536 B。
-- 镜像大小：`daolibai.bin` 33,844 B；`daolibai.hex` 95,278 B；`daolibai.elf` 288,988 B。
+- RAM 7,584 B 包含栈预留 4,096 B + 堆预留 1,024 B；Flash 33,924 B / 65,536 B。
+- 镜像大小：`daolibai.bin` 33,924 B；`daolibai.hex` 95,503 B；`daolibai.elf` 289,068 B。
 - `build/Release/daolibai.map` 确认 `_Min_Stack_Size = 0x1000`、`_Min_Heap_Size = 0x400`。
-- 与第一阶段（State 加入前）相比：Flash +1,276 B，RAM +96 B；State.o `text=1,418 B`，其中 `State_Update1ms` 为 `0x3B0 B`、约 308 条静态指令。State 的额外中断耗时约 20–40µs 为静态估算，需 DWT 实测。
+- 与第一阶段（State 加入前）相比：Flash +1,356 B，RAM +96 B；State.o `text=1,476 B`，其中 `State_Update1ms` 为 `0x3B8 B`、约 312 条静态指令。State 的额外中断耗时约 20–40µs 为静态估算，需 DWT 实测。
 
 ### Debug（`-O0 -g3`）
 
 ```text
 Memory region         Used Size  Region Size  %age Used
              RAM:        7592 B        20 KB     37.07%
-           FLASH:       46660 B        64 KB     71.20%
+           FLASH:       46804 B        64 KB     71.42%
 ```
 
 - 构建状态：**成功，0 警告、0 错误**。
@@ -95,7 +95,7 @@ Memory region         Used Size  Region Size  %age Used
 测试源码与说明：[tests/host/](../tests/host/README.md)。使用桩 HAL 编译真实 `Pendulum.c`/`PID.c`/`State.c`，不依赖目标板：
 
 - 编译器：TCC 0.9.27 x86_64（Windows）
-- 结果：`test_pendulum` **150 checks, 0 failures**；`test_state` **188 checks, 0 failures**；合计 **338 项，0 失败**，退出码 0。
+- 结果：`test_pendulum` **150 checks, 0 failures**；`test_state` **243 checks, 0 failures**；合计 **393 项，0 失败**，退出码 0。
 - `test_pendulum` 覆盖：
   - 默认参数（0.28/0.01/0.36、0.4/0/4、2010、0/±100）与上电停止；
   - 启动门限（ADC 未就绪、采样无效、1510/2510 边界及外侧拒绝，1511..2509 允许）；
@@ -110,8 +110,10 @@ Memory region         Used Size  Region Size  %age Used
   - theta/alpha 单位换算、默认 408 counts/rev 与 704.6 counts/rad、theta 连续/可选 wrap；
   - theta_dot 10ms 窗口（前 9 拍无效、第 10 拍有效、与 LPF 对照）及 alpha_dot 首差分/LPF 数值；
   - ADC 采样失败/恢复、跨间隙大跳变、5 拍间隙阈值缩放；
+  - ADC 连续缺失 N 拍 → 实际间隔 N+1 周期的阈值边界：N=1/5/9/15，140/141、422/423、704/705 码；含 10 拍封顶验证；
   - 近竖直武装窗口（盲区典型浮空值 1883 不直接有效）、靠轨锁存、工作包络（50 码/拍缓慢越界）、摆角跳变锁存、锁存后回中值仍无效；
   - 编码器尖峰锁存与 State_Reset 后重建、theta 零点标定、State 不重复调用 AD/Encoder、sample_count/valid_mask/status。
+  - K4/`State_Reset()` 受控恢复门限：PID 运行中拒绝、摆杆非竖直拒绝、ADC 失效拒绝；PID 停止+ADC 有效+近竖直才返回 true；成功时不清除 PID 状态、不启动电机/不亮 LED，下一拍重新武装；`State_Reset` 失败时锁存保持不变。
 - 局限：不模拟真实中断抢占，不验证 GPIO/ADC/TIM/UART/OLED 硬件与电气特性，不能替代 [实物测试](hardware-test.md)。
 
 ## 6. 静态/配置检查结果
@@ -122,7 +124,7 @@ Memory region         Used Size  Region Size  %age Used
 - TIM1 ISR 调用链中无 OLED、串口发送、`HAL_Delay`、`printf`、`HAL_ADC_PollForConversion`。
 - `AD_GetValueChecked` 使用固定 1000 次 EOC 轮询；`_printf_float` 已链接；`_Min_Stack_Size`/`_Min_Heap_Size` 已生效。
 - 控制模块（`Pendulum.c`、`AD.c`、`Encoder.c`、`PID.c`、`Timer.c`）及 `State.c` 以 `-Wall -Wextra -Wshadow -Wconversion -Wsign-conversion` 等严格选项做语法检查：0 警告；`main.c` 仅变量参数 `%f` 导致的 float→double 提升提示（C 变参正常行为，默认构建不启用该额外告警）。
-- `State.c` 在 `STATE_TIMING_PROFILE_ENABLE=0/1` 两种配置下均通过严格语法检查；另用临时副本将 profile 置 1 完成整工程 Release 构建：0 警告，Flash 33,940 B、RAM 7,592 B（相对默认 +96 B/+8 B）。DWT 实际周期数仍需在实物读取。State 不调用 ADC/编码器驱动（主机测试断言），ISR 路径无 HAL 阻塞、无 OLED/串口/动态内存。
+- `State.c` 在 `STATE_TIMING_PROFILE_ENABLE=0/1` 两种配置下均通过严格语法检查；另用临时副本将 profile 置 1 完成整工程 Release 构建：0 警告。DWT 实际周期数仍需在实物读取。State 不调用 ADC/编码器驱动（主机测试断言），ISR 路径无 HAL 阻塞、无 OLED/串口/动态内存。
 
 ## 7. 固件镜像与烧录
 
@@ -130,9 +132,9 @@ Memory region         Used Size  Region Size  %age Used
 
 | 文件 | 大小（B） | 说明 |
 |---|---|---|
-| `daolibai.hex` | 95,278 | Intel HEX，可直接烧录（基址 0x08000000） |
-| `daolibai.bin` | 33,844 | 原始二进制，烧录地址 0x08000000 |
-| `daolibai.elf` | 288,988 | 带符号/调试信息，可配合 ST-Link/GDB |
+| `daolibai.hex` | 95,503 | Intel HEX，可直接烧录（基址 0x08000000） |
+| `daolibai.bin` | 33,924 | 原始二进制，烧录地址 0x08000000 |
+| `daolibai.elf` | 289,068 | 带符号/调试信息，可配合 ST-Link/GDB |
 | `SHA256SUMS.txt` | — | 三者的 SHA-256 |
 
 烧录示例（ST-Link + STM32CubeProgrammer）：
@@ -145,10 +147,10 @@ STM32_Programmer_CLI.exe -c port=SWD -w firmware\daolibai.hex -v -rst
 
 ## 8. 验证边界
 
-本次已完成：第一阶段 HAL 工程编译/配置核对/主机逻辑回归/CubeMX 再生成验证；用户已确认第一阶段实物可稳定倒立（`CENTER_ANGLE=2010`）；第二阶段 State 编译、338 项主机回归、静态/配置/临界区审查、CubeMX 再生成保留 State 接入验证。
+本次已完成：第一阶段 HAL 工程编译/配置核对/主机逻辑回归/CubeMX 再生成验证；用户已确认第一阶段实物可稳定倒立（`CENTER_ANGLE=2010`）；第二阶段 State 编译、393 项主机回归、静态/配置/临界区审查、CubeMX 再生成保留 State 接入验证；第二轮修复（ADC 缺失 N+1 阈值、K4 受控恢复门限）已重新编译/测试。
 
 **未完成：第二阶段 State 的实物验证**，包括：
-- 真实摆杆角度比例/方向、近竖直武装、盲区浮空值、包络/跳变/尖峰锁存、`State_Reset` 实物复核；
+- 真实摆杆角度比例/方向、近竖直武装、盲区浮空值、包络/跳变/尖峰锁存、K4/`State_Reset` 受控恢复实物复核；
 - DWT 实测 State 耗时、启用 profile 后控制时序、1ms ISR 总时长；
 - 上板闭环倒立复测（确认新增 State 计算不影响原稳定控制）、串口/OLED/长期运行与故障注入。
 

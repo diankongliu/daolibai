@@ -420,7 +420,7 @@ static void TestThetaSpikeRecovery(void)
     CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);         /* alpha 仍可独立有效 */
 
     /* 确认后显式 Reset：下一拍 theta 重新从 Location 得到（含尖峰后的 25 计数）。 */
-    State_Reset();
+    CHECK(State_Reset() == true);
     Step(2010U, true, 0);
     s = Snapshot();
     CHECK((s.status & STATE_STATUS_THETA_SPIKE) == 0U);
@@ -500,7 +500,8 @@ static void TestAlphaGapThresholdScaling(void)
     Step(2010U, true, 0);
     Step(2020U, true, 0);
 
-    /* ADC 连续失效 5 拍；间隙内物理上可移动 5*0.1=0.5 rad。 */
+    /* ADC 连续失效 5 拍，恢复样本与上一有效样本间隔 6 拍；
+     * 允许 6*0.1=0.6 rad（旧实现按 5 拍只允许 0.5 rad）。 */
     for (i = 0; i < 5; i++)
     {
         Step(2020U, false, 0);
@@ -509,7 +510,7 @@ static void TestAlphaGapThresholdScaling(void)
     CHECK((s.status & STATE_STATUS_ADC_SAMPLE_INVALID) != 0U);
     CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
 
-    /* 恢复样本相对失效前移动 200 码≈0.284 rad < 0.5 rad：应接受并只重建角度。 */
+    /* 恢复样本相对失效前移动 200 码≈0.284 rad < 0.6 rad：应接受并只重建角度。 */
     Step(2220U, true, 0);
     s = Snapshot();
     CHECK((s.status & STATE_STATUS_ADC_SAMPLE_INVALID) == 0U);
@@ -526,6 +527,65 @@ static void TestAlphaGapThresholdScaling(void)
     CHECK((s.valid_mask & STATE_VALID_ALPHA_DOT) != 0U);
     CHECK_NEAR(s.alpha_dot, rawDot, 1e-4);
     CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+}
+
+static State_Snapshot_t RunAlphaGapCase(uint8_t missedSamples, int16_t recoveryDelta)
+{
+    int i;
+
+    ResetEnvironment();
+    Step(2010U, true, 0);
+    Step(2020U, true, 0);
+    for (i = 0; i < (int)missedSamples; i++)
+    {
+        Step(2020U, false, 0);
+    }
+    Step((uint16_t)((int32_t)2020 + (int32_t)recoveryDelta), true, 0);
+    return Snapshot();
+}
+
+static void TestAlphaGapBoundaries(void)
+{
+    State_Snapshot_t s;
+
+    s_currentTest = "alpha_gap_boundaries";
+
+    /* N=1 个缺失样本 -> 间隔 2 个周期，允许 0.2 rad；140码≈0.1987通过，141码≈0.2001锁存。 */
+    s = RunAlphaGapCase(1U, 140);
+    CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA_DOT) == 0U);
+    CHECK_NEAR(s.alpha, AlphaExpected(2160U), 1e-5);
+    s = RunAlphaGapCase(1U, 141);
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
+
+    /* N=5 -> 间隔 6 个周期，允许 0.6 rad；422码≈0.5989通过，423码≈0.6004锁存。 */
+    s = RunAlphaGapCase(5U, 422);
+    CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
+    CHECK_NEAR(s.alpha, AlphaExpected(2442U), 1e-5);
+    s = RunAlphaGapCase(5U, 423);
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
+
+    /* N=9 -> 间隔 10 个周期（上限），允许 1.0 rad；704码≈0.9991通过，705码≈1.0006锁存。 */
+    s = RunAlphaGapCase(9U, 704);
+    CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
+    CHECK_NEAR(s.alpha, AlphaExpected(2724U), 1e-5);
+    s = RunAlphaGapCase(9U, 705);
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
+
+    /* N=15 -> 实际间隔 16 个周期，但阈值仍封顶 10 个周期=1.0 rad；
+     * 704码通过，705码锁存（证明上限仍生效，阈值不会随缺失拍数无限放大）。 */
+    s = RunAlphaGapCase(15U, 704);
+    CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
+    s = RunAlphaGapCase(15U, 705);
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
 }
 
 static void TestAlphaEnvelopeLatch(void)
@@ -562,7 +622,7 @@ static void TestAlphaEnvelopeLatch(void)
     CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
     CHECK((s.status & STATE_STATUS_ALPHA_ENVELOPE_LATCHED) != 0U);
 
-    State_Reset();
+    CHECK(State_Reset() == true);
     Step(2010U, true, 0);
     s = Snapshot();
     CHECK((s.status & STATE_STATUS_ALPHA_ENVELOPE_LATCHED) == 0U);
@@ -601,12 +661,22 @@ static void TestBlindZoneLatchAndReinit(void)
     CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
     CHECK((s.status & STATE_STATUS_ALPHA_BLIND_LATCHED) != 0U);
 
-    /* 上层确认摆杆回到有效测量区后调用 State_Reset()；计数保持。 */
-    State_Reset();
+    /* 仍处于盲区浮空值时，State_Reset() 不能满足“近竖直”门限，必须拒绝且不解除锁存。 */
+    CHECK(State_Reset() == false);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_BLIND_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
+
+    /* 摆杆已回到近竖直有效区（但 State 仍锁存）；此时显式恢复才允许。 */
+    Step(2010U, true, 0);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_BLIND_LATCHED) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
+    CHECK(State_Reset() == true);
     s = Snapshot();
     CHECK(s.valid_mask == 0U);
     CHECK(s.status == 0U);
-    CHECK(s.sample_count == countBefore + 2U);   /* 4/1883 两拍 */
+    CHECK(s.sample_count == countBefore + 3U);   /* 4/1883/2010 三拍 */
 
     Step(2010U, true, 0);
     s = Snapshot();
@@ -645,12 +715,77 @@ static void TestAlphaJumpLatch(void)
     CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);
     CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
 
-    State_Reset();
+    CHECK(State_Reset() == true);
     Step(2010U, true, 0);
     s = Snapshot();
     CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) == 0U);
     CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
     CHECK((s.valid_mask & STATE_VALID_ALPHA_DOT) == 0U);
+}
+
+static void TestStateResetGate(void)
+{
+    State_Snapshot_t s;
+    int motorSetBefore;
+
+    s_currentTest = "state_reset_gate";
+    ResetEnvironment();
+    Step(2010U, true, 0);
+    Step(2020U, true, 0);
+
+    /* 先让 PID 运行，再制造摆角跳变锁存。 */
+    Pendulum_ToggleRun();
+    CHECK(RunState == 1U);
+    Step(2100U, true, 0);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK(RunState == 1U);
+
+    /* PID 运行中：K4/State_Reset 不得解除锁存。 */
+    CHECK(State_Reset() == false);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    CHECK(RunState == 1U);
+
+    /* K1 停止 PID；此时摆杆仍在 2100（近竖直窗口 ±64 之外）：仍拒绝。 */
+    Pendulum_ToggleRun();
+    CHECK(RunState == 0U);
+    CHECK(State_Reset() == false);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+
+    /* ADC 采样无效（即使旧 Angle 值可能仍在窗口周边）：拒绝，不解除锁存。 */
+    Step(2010U, false, 0);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ADC_SAMPLE_INVALID) != 0U);
+    CHECK(State_Reset() == false);
+    s = Snapshot();
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+
+    /* ADC 恢复且操作人员把摆杆扶到近竖直 2010、PID 保持停止：此次恢复才获准。 */
+    Step(2010U, true, 0);
+    s = Snapshot();
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) == 0U);      /* 恢复前仍锁存 */
+    CHECK((s.status & STATE_STATUS_ALPHA_JUMP_LATCHED) != 0U);
+    motorSetBefore = g_motorSetCalls;
+    CHECK(State_Reset() == true);
+
+    /* 复位只清 State；不启动电机、不点亮 LED、不改变 RunState。 */
+    CHECK(RunState == 0U);
+    CHECK(g_ledOn == false);
+    CHECK(g_motorSetCalls == motorSetBefore);
+    s = Snapshot();
+    CHECK(s.valid_mask == 0U);
+    CHECK(s.status == 0U);
+
+    /* 下一拍近竖直样本重新武装 alpha；PID 仍保持停止（不会自动启动）。 */
+    Step(2010U, true, 0);
+    s = Snapshot();
+    CHECK(RunState == 0U);
+    CHECK((s.status & STATE_STATUS_REINIT_REQUIRED) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA) != 0U);
+    CHECK((s.valid_mask & STATE_VALID_ALPHA_DOT) == 0U);
+    CHECK((s.valid_mask & STATE_VALID_THETA) != 0U);
 }
 
 static void TestStartupBlindResidualNotArmed(void)
@@ -767,7 +902,7 @@ static void TestStateResetAndCounters(void)
     CHECK(State_IsFullyValid() == true);
     countBefore = s.sample_count;
 
-    State_Reset();
+    CHECK(State_Reset() == true);
     s = Snapshot();
     CHECK(s.sample_count == countBefore);   /* Reset 保留时间计数 */
     CHECK(s.valid_mask == 0U);
@@ -794,9 +929,11 @@ int main(void)
     TestThetaSpikeRecovery();
     TestAlphaAdcFailureRecovery();
     TestAlphaGapThresholdScaling();
+    TestAlphaGapBoundaries();
     TestAlphaEnvelopeLatch();
     TestBlindZoneLatchAndReinit();
     TestAlphaJumpLatch();
+    TestStateResetGate();
     TestStartupBlindResidualNotArmed();
     TestThetaZeroAndNoDriverReads();
     TestThetaWrapOption();

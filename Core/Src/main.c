@@ -138,7 +138,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    /* K1=启动/停止，K2=位置目标 +408（正转一圈），K3=-408（反转一圈），K4 保留 */
+    /* K1=启动/停止，K2=位置目标 +408，K3=-408，K4=停机且竖直时受控恢复 State */
     KeyNum = Key_GetNum();
     if (KeyNum == 1U)
     {
@@ -151,6 +151,15 @@ int main(void)
     else if (KeyNum == 3U)
     {
       Pendulum_TargetPositionStep((int16_t)(-PENDULUM_POSITION_TARGET_STEP));
+    }
+    else if (KeyNum == 4U)
+    {
+      /*
+       * K4 只做 State 的受控恢复：State_Reset() 内部再次校验
+       * RunState==0、当前 ADC 有效且角度位于近竖直有效窗口；
+       * 不满足时不解除锁存，也不会启动电机或改变 LED/RunState。
+       */
+      (void)State_Reset();
     }
 
     /*

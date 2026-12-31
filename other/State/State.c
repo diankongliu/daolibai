@@ -65,7 +65,7 @@ static bool     s_thetaLatched = false;
 static float    s_alphaPrev = 0.0f;
 static bool     s_alphaHasPrev = false;
 static bool     s_alphaGap = false;
-static uint8_t  s_alphaGapTicks = 0U;
+static uint8_t  s_alphaGapMisses = 0U;
 static bool     s_alphaDotFilterInit = false;
 static bool     s_alphaLatched = false;
 static bool     s_alphaArmed = false;
@@ -130,6 +130,18 @@ static bool State_IsAdcAtRail(uint16_t raw)
     return (raw <= (uint16_t)STATE_ALPHA_ADC_RAIL_GUARD) || (raw >= high);
 }
 
+/* 当前 ADC 原始码是否位于近竖直有效测量窗口（用于武装与 K4 受控恢复）。 */
+static bool State_IsNearUpright(uint16_t raw)
+{
+    int32_t delta = (int32_t)raw - (int32_t)CENTER_ANGLE;
+
+    if (delta < 0)
+    {
+        delta = -delta;
+    }
+    return (delta <= (int32_t)STATE_ALPHA_ARM_WINDOW_COUNTS);
+}
+
 static void State_ClearSpeedWindow(void)
 {
     uint8_t i;
@@ -161,7 +173,7 @@ static void State_ResetEstimatorLocked(void)
     s_alphaPrev = 0.0f;
     s_alphaHasPrev = false;
     s_alphaGap = false;
-    s_alphaGapTicks = 0U;
+    s_alphaGapMisses = 0U;
     s_alphaDotFilterInit = false;
     s_alphaLatched = false;
     s_alphaArmed = false;
@@ -335,14 +347,14 @@ void State_Update1ms(void)
         s_alphaGap = s_alphaHasPrev;
         if (s_alphaGap)
         {
-            if (s_alphaGapTicks < (uint8_t)STATE_ALPHA_MAX_GAP_MS)
+            if (s_alphaGapMisses < (uint8_t)STATE_ALPHA_MAX_GAP_MS)
             {
-                s_alphaGapTicks++;
+                s_alphaGapMisses++;
             }
         }
         else
         {
-            s_alphaGapTicks = 0U;
+            s_alphaGapMisses = 0U;
         }
     }
     else if (State_IsAdcAtRail(rawAngle))
@@ -364,17 +376,10 @@ void State_Update1ms(void)
         float candidate = ((float)rawAngle - (float)CENTER_ANGLE) * s_alphaRadPerCount;
         bool jump = false;
         bool envelope = false;
-        int32_t centerDelta = (int32_t)rawAngle - (int32_t)CENTER_ANGLE;
-
-        if (centerDelta < 0)
-        {
-            centerDelta = -centerDelta;
-        }
 
         if (!s_alphaArmed)
         {
-            if (STATE_ALPHA_ARM_WINDOW_COUNTS == 0U ||
-                centerDelta <= (int32_t)STATE_ALPHA_ARM_WINDOW_COUNTS)
+            if (State_IsNearUpright(rawAngle))
             {
                 s_alphaArmed = true;
                 s_status &= (uint8_t)(~STATE_STATUS_ALPHA_NOT_ARMED);
@@ -402,9 +407,16 @@ void State_Update1ms(void)
                 {
                     step = -step;
                 }
-                if (s_alphaGap && (s_alphaGapTicks > 0U))
+                if (s_alphaGap && (s_alphaGapMisses > 0U))
                 {
-                    allowedStep *= (float)s_alphaGapTicks;
+                    uint32_t intervals = (uint32_t)s_alphaGapMisses + 1U;
+
+                    /* N 个连续缺失样本的实际间隔是 N+1 个采样周期；保留上限。 */
+                    if (intervals > (uint32_t)STATE_ALPHA_MAX_GAP_MS)
+                    {
+                        intervals = (uint32_t)STATE_ALPHA_MAX_GAP_MS;
+                    }
+                    allowedStep *= (float)intervals;
                 }
                 if (step > allowedStep)
                 {
@@ -440,7 +452,7 @@ void State_Update1ms(void)
             s_alphaPrev = candidate;
             s_alphaHasPrev = true;
             s_alphaGap = false;
-            s_alphaGapTicks = 0U;
+            s_alphaGapMisses = 0U;
             s_alphaDot = 0.0f;
             s_alphaDotFilterInit = false;
             validMask |= STATE_VALID_ALPHA;
@@ -529,20 +541,32 @@ bool State_IsFullyValid(void)
 }
 
 /**
-  * 函    数：重新初始化估计器（确认摆杆位于有效测量区后调用）
+  * 函    数：受控恢复 State 异常锁存/估计历史（K4 触发）
   * 参    数：无
-  * 返 回 值：无
-  * 说    明：清除所有滤波器、差分基准、速度窗口与盲区/跳变锁存；保留
-  *           sample_count 与 theta 零点标定。下一拍重新做首次差分初始化。
-  *           在摆杆仍处于盲区时调用会让盲区浮空值被当成新的初值，务必避免。
+  * 返 回 值：true=已重置；false=条件不满足，未改变任何状态
+  * 说    明：仅当 PID 已停止（RunState==0）、当前 ADC 采样有效且摆杆角度位于
+  *           CENTER_ANGLE ± ARM_WINDOW 的近竖直有效测量区时才执行。操作人员
+  *           在确认摆杆竖直后按 K4（松手事件）触发；失败时不解除锁存、不改变
+  *           RunState/LED/电机，也不启动电机。成功时清空估计历史/锁存并解除
+  *           alpha 武装，下一拍需近竖直样本重新武装，角速度再等首次差分。
   */
-void State_Reset(void)
+bool State_Reset(void)
 {
+    Pendulum_Snapshot_t pendulum;
     uint32_t primask = Critical_Enter();
+    bool resetDone = false;
 
-    State_ResetEstimatorLocked();
+    Pendulum_GetSnapshot(&pendulum);
+    if ((pendulum.running == 0U) &&
+        (pendulum.angleValid != 0U) &&
+        State_IsNearUpright(pendulum.angle))
+    {
+        State_ResetEstimatorLocked();
+        resetDone = true;
+    }
 
     Critical_Exit(primask);
+    return resetDone;
 }
 
 /**

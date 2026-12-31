@@ -17,7 +17,7 @@
 | **第二阶段：State 四维状态模块** | 完成代码、编译与主机回归；**未实物验证** |
 | 原标准库工程保留 | 完成（原文件未修改） |
 | Release / Debug 编译 | **通过，0 警告、0 错误** |
-| 主机端回归测试（控制 + State） | **338 项检查，0 失败**（150 控制 + 188 State） |
+| 主机端回归测试（控制 + State） | **393 项检查，0 失败**（150 控制 + 243 State） |
 | CubeMX 重新生成兼容性 | 已验证：USER CODE（含 `State.h`/`State_Init`）、CMake 用户源（含 State）、K3/K4 标签、栈/堆配置均保留 |
 | 实物/上板测试 | **第一阶段：用户实物验证可稳定倒立（中值 2010）**；第二阶段 `State`：**未实物验证**；其它故障注入/性能项见风险文档 |
 | GitHub 仓库 | `main` 分支已推送至 <https://github.com/diankongliu/daolibai>（含第一阶段和第二阶段提交） |
@@ -39,7 +39,7 @@
   - K2/K3 位置目标步进 ±408，限幅 ±4080；
   - 参数集中在 [Pendulum_Config.h](other/Pendulum/Pendulum_Config.h)。
 - 保留功能：
-  - K1 启动/停止；K2 正转一圈；K3 反转一圈；K4 保留未使用；
+  - K1 启动/停止；K2 正转一圈；K3 反转一圈；K4 在 PID 停止且摆杆近竖直时受控恢复 State 锁存（不启动电机）；
   - OLED 显示两环参数、目标值、实际值、输出值；
   - LED 指示运行状态；
   - 摆杆超出中心区间自动停机；
@@ -65,8 +65,9 @@ alpha_dot 摆杆角速度 [rad/s]    <- 1ms 差分 + 20Hz 低通，首次差分�
 ```
 
 - 参数集中在 [State_Config.h](other/State/State_Config.h)；复用已有 `Angle/Speed/Location`，State 本身不重读 ADC/编码器。
-- 提供 `State_GetSnapshot()` 短临界区线程安全快照、`valid_mask`/`status` 有效性/故障位、`State_Reset()`、`State_CalibrateThetaZero()`。
-- 盲区/异常处理：近竖直武装窗口、ADC 靠轨保护、±150° 工作包络、跳变/编码器尖峰锁存、ADC 间隙阈值缩放；锁存均需 `State_Reset()`。
+- 提供 `State_GetSnapshot()` 短临界区线程安全快照、`valid_mask`/`status` 有效性/故障位、受控 `State_Reset()`、`State_CalibrateThetaZero()`。
+- 盲区/异常处理：近竖直武装窗口、ADC 靠轨保护、±150° 工作包络、跳变/编码器尖峰锁存、ADC 缺失 N 拍按 N+1 周期缩放阈值（封顶 10 拍）；锁存不自动解除。
+- **K4 受控恢复**：仅在 PID 停止、当前 ADC 有效且摆杆位于 `CENTER_ANGLE ±64` 码近竖直窗口时，按下并松开 K4 才清除 State 锁存；不满足时拒绝，不清锁存；不会启动电机/点亮 LED/改变 RunState。直接调用 `State_Reset()` 也执行同一组校验。
 - **重要限制**：摆杆处于下方盲区时 ADC 可能浮空到看似正常的中值，上电时无法仅凭单次 ADC 判断；必须按 [docs/state.md](docs/state.md) 的启动/Reset 规程操作，必要时增加硬件偏置。`State` 有效位不控制电机，PID 仍使用原安全逻辑。
 - 详情/公式/标定方法/修改清单：[docs/state.md](docs/state.md)。
 
@@ -153,7 +154,7 @@ cmake --build --preset Release
 │  ├─ Pendulum/              串级 PID 业务层、参数集中配置
 │  └─ Common/                Critical.h 临界区、FaultStop.h 异常停机
 ├─ reference/15-倒立摆/      原始标准库工程（未修改）
-├─ tests/host/               主机端控制与 State 回归测试（150 + 188 = 338 项）
+├─ tests/host/               主机端控制与 State 回归测试（150 + 243 = 393 项）
 ├─ docs/                     配置、模块、差异、构建、测试、风险文档
 ├─ firmware/                 Release 固件镜像与 SHA-256
 ├─ cmake/, CMakeLists.txt    CMake 构建（用户源文件在 CMakeLists.txt 中）
@@ -183,9 +184,9 @@ cmake --build --preset Release
 
 | 验证项 | 结果 |
 |---|---|
-| `cmake --preset Release` + clean build | 成功；Flash **33,844 B / 65,536 B（51.64%）**，RAM **7,584 B / 20,480 B（37.03%，含 4KB 栈 + 1KB 堆）**；0 警告/错误 |
-| `cmake --preset Debug` + clean build | 成功；Flash **46,660 B（71.20%）**，RAM **7,592 B（37.07%）**；0 警告/错误 |
-| 主机回归测试（TCC 0.9.27，桩 HAL） | **338 项检查，0 失败**：150 项原控制逻辑 + 188 项 State（换算、窗口/低通、首次差分、ADC 失效、武装、盲区/包络/跳变/尖峰锁存、间隙恢复、theta 零点、快照位） |
+| `cmake --preset Release` + clean build | 成功；Flash **33,924 B / 65,536 B（51.76%）**，RAM **7,584 B / 20,480 B（37.03%，含 4KB 栈 + 1KB 堆）**；0 警告/错误 |
+| `cmake --preset Debug` + clean build | 成功；Flash **46,804 B（71.42%）**，RAM **7,592 B（37.07%）**；0 警告/错误 |
+| 主机回归测试（TCC 0.9.27，桩 HAL） | **393 项检查，0 失败**：150 项原控制逻辑 + 243 项 State（换算、窗口/低通、首次差分、ADC 失效、N+1 间隙边界、武装、盲区/包络/跳变/尖峰锁存、K4 受控恢复门限、theta 零点、快照位） |
 | CubeMX 6.15.0 重新生成 | USER CODE / CMake 用户源 / 标签 / 栈堆配置保留；生成文件与仓库一致 |
 | 静态检查 | 无重复 `TIM1_UP_IRQHandler` / `USART1_IRQHandler`；无重复 `MX_*_Init`；HAL 代码无标准外设库调用；TIM1 中断内无 OLED/串口调用 |
 | 实物功能/性能 | 第一阶段：用户实物验证可稳定倒立（`CENTER_ANGLE=2010`）；**第二阶段 State 未实物验证**；DWT 耗时/长期/故障注入仍待测 |

@@ -89,16 +89,19 @@ void State_GetSnapshot(State_Snapshot_t *snapshot);
 bool State_IsFullyValid(void);
 
 /*
- * 重新初始化估计器：清空所有滑动窗口/滤波器/差分历史、alpha 锁存、theta
- * 尖峰锁存，并解除 alpha 武装；保留 sample_count 与 theta 零点标定。
- * 适用于：进入盲区、摆角跳变或编码器尖峰锁存后，已人工确认摆杆回到有效
- * 测量区（通常竖直向上）。Reset 后下一拍起 theta 可重新有效；alpha 还需
- * 先采到 CENTER_ANGLE ± STATE_ALPHA_ARM_WINDOW_COUNTS 内的样本才重新武装，
- * 角速度再等首次差分。
- * 不要在摆杆仍处于盲区时调用；即使调用，alpha 也必须回到近竖直窗口才会
- * 再次有效（除非 ARM_WINDOW=0）。
+ * **受控恢复（K4 调用）**：只有同时满足以下条件才执行重置并返回 true：
+ *   1) Pendulum 处于停止状态（RunState == 0）；
+ *   2) 当前 ADC 采样有效（angleValid == 1）；
+ *   3) 当前摆杆角度处于 CENTER_ANGLE ± STATE_ALPHA_ARM_WINDOW_COUNTS 的
+ *      近竖直有效测量区（操作人员确认姿态后按 K4）。
+ * 任一条件不满足则返回 false，不清除任何锁存/历史，也不会启动电机。
+ * 成功时清空所有滑动窗口/滤波器/差分历史、alpha 锁存与 theta 尖峰锁存，
+ * 并解除 alpha 武装；保留 sample_count 与 theta 零点标定。下一拍仍需近竖直
+ * 样本重新武装 alpha；不自动解除异常锁存、不改变 RunState/LED/电机。
+ * K4 按键路径在 main.c 主循环调用本函数；本函数本身也执行上述全部校验，
+ * 因此直接调用也不能绕过“停机 + 近竖直”的门限。
  */
-void State_Reset(void);
+bool State_Reset(void);
 
 /*
  * 把当前横杆位置（Location）设为 theta=0 的参考位置；可在任意参考姿态调用。

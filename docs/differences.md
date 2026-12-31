@@ -34,7 +34,7 @@
 | 中心区间/安全范围 | `CENTER_ANGLE=2010`、`CENTER_RANGE=500`；严格开区间 `(1510, 2510)`，边界值也停机 |
 | 串级结构 | 角度内环 5ms；位置外环 50ms；同一拍先内后外；`AnglePID.Target = CENTER_ANGLE - LocationPID.Out` |
 | 电机输出 | 角度环 Out 直接转 `int8_t` 给 `Motor_SetPWM`（截断取整，与原隐式转换一致）；符号逻辑正转 AIN1=0/AIN2=1、反转相反 |
-| 位置目标 | K2 +408、K3 -408；限幅 ±4080；K4 保留不用 |
+| 位置目标 | K2 +408、K3 -408；限幅 ±4080；K4 原程序保留不用（第二阶段用于 State 受控恢复） |
 | OLED | 原 36 个函数/23 个公开 API、显存、显示布局、字模文件、版权注释保留；仅底层引脚与 printf 安全化 |
 | 串口 | 原 API 全部保留；9600；没有新增上层协议、没有周期发送 |
 | 电位器调参 | 接口与计算公式保留，默认关闭；不默认读取/修改 PID |
@@ -122,7 +122,7 @@
 ### S12. 栈/堆提升与浮点格式化
 
 - `OLED_Printf` 需显示 `%f`。CMake 增加 `-Wl,-u,_printf_float`；newlib-nano 的浮点 `printf` 通过 `_dtoa_r` **使用 `malloc`**，因此堆从 512B 提升到 **1KB**；同时栈从 1KB 提升到 **4KB**（`ProjectManager.StackSize=0x1000`、`HeapSize=0x400`）。
-- **影响**：Flash/RAM 占用上升（第一阶段 Release 32,568B Flash / 7,488B RAM；加入 State 后为 33,844B / 7,584B，含栈/堆预留）；未在实物上测栈高水位，见风险文档。
+- **影响**：Flash/RAM 占用上升（第一阶段 Release 32,568B Flash / 7,488B RAM；加入 State 后为 33,924B / 7,584B，含栈/堆预留）；未在实物上测栈高水位，见风险文档。
 
 ### S13. OLED 字符串格式化防溢出
 
@@ -185,9 +185,10 @@
 | 数据源 | 复用 Pendulum 的 `Angle`、`Speed`、`Location` 与 `angleValid` 快照；State 本身不读 ADC/编码器、不写控制量 |
 | 配置 | 408 counts/rev、`CENTER_ANGLE=2010`（共享）、标称 704.6 counts/rad、方向、采样周期、速度窗口/截止频率、盲区/包络/武装/尖峰/间隙阈值集中到 `State_Config.h` |
 | 线程安全 | `State_GetSnapshot()` 短临界区复制；`State_Reset()`、`State_CalibrateThetaZero()`、`State_IsFullyValid()` 临界区；ISR 只写独立 State 数据 |
-| 盲区/异常 | 近竖直武装窗口 ±64 码；靠轨 `raw<=8/>=4087`；工作包络 ±150°；相邻有效摆角跳变 >0.1 rad；编码器单拍 >12 counts/ms 尖峰；ADC 失效间隙按拍数放大跳变阈值；锁存后需 `State_Reset()`，alpha 再经近竖直武装才恢复 |
+| 盲区/异常 | 近竖直武装窗口 ±64 码；靠轨 `raw<=8/>=4087`；工作包络 ±150°；相邻有效摆角跳变 >0.1 rad；编码器单拍 >12 counts/ms 尖峰；ADC 连续缺失 N 拍按 N+1 采样周期放大阈值并封顶 10 拍；锁存不自动解除 |
+| K4 受控恢复 | 原未使用的 K4 现在用于 `State_Reset()`：仅 PID 停止、ADC 当前有效、摆杆位于近竖直 ±64 码窗口时按下并松开 K4 才清除 State 锁存；不满足则拒绝；不启动电机、不点亮 LED、不改变 RunState；直接调用 `State_Reset()` 也执行相同校验 |
 | 启动限制 | 摆杆下垂于盲区上电时，浮空 ADC 可能看似正常；单电位器无法从单次读数区分，需按 [state.md](state.md) 竖直上电/Reset 操作规程，必要时加硬件偏置。State 有效位**不是** PID 安全联锁，控制层未改 |
 | 保留 | 第一阶段的所有安全增强（PID 复位、停机、故障关断、OLED `vsnprintf`、栈/堆等）不变 |
 | 未加入 | 新上位机协议、串口状态流、神经网络推理/训练、自动起摆、FreeRTOS |
 
-**对实时性的影响**：State 放在控制之后执行，原控制顺序/K1/K2/K3/OLED 不变；新增 1ms ISR 计算量为固定次数的整数/软浮点运算，Release 下粗估约 20–40µs（需 DWT 实测）。若启用 `STATE_TIMING_PROFILE_ENABLE=1`，快照可给出实测周期数；默认关闭。详见 [state.md](state.md)。
+**对实时性的影响**：State 放在控制之后执行，原控制顺序/K1/K2/K3/OLED 不变；K4 只在主循环按键松手时触发受控 State 恢复，不参与 1ms 控制；新增 1ms ISR 计算量为固定次数的整数/软浮点运算，Release 下粗估约 20–40µs（需 DWT 实测）。若启用 `STATE_TIMING_PROFILE_ENABLE=1`，快照可给出实测周期数；默认关闭。详见 [state.md](state.md)。

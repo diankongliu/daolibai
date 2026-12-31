@@ -4,17 +4,17 @@
 
 | 文件 | 大小（B） | 说明 |
 |---|---:|---|
-| [daolibai.hex](daolibai.hex) | 95,278 | Intel HEX；可直接用 STM32CubeProgrammer/ST-Link 烧录，基址 0x08000000 |
-| [daolibai.bin](daolibai.bin) | 33,844 | 原始二进制；烧录地址 0x08000000 |
-| [daolibai.elf](daolibai.elf) | 288,988 | 带符号的 ELF，可用于 GDB/ST-Link 调试 |
+| [daolibai.hex](daolibai.hex) | 95,503 | Intel HEX；可直接用 STM32CubeProgrammer/ST-Link 烧录，基址 0x08000000 |
+| [daolibai.bin](daolibai.bin) | 33,924 | 原始二进制；烧录地址 0x08000000 |
+| [daolibai.elf](daolibai.elf) | 289,068 | 带符号的 ELF，可用于 GDB/ST-Link 调试 |
 | [SHA256SUMS.txt](SHA256SUMS.txt) | — | 以上三者的 SHA-256 校验值 |
 
 ## 校验值
 
 ```text
-7638F154D898FC6F33D11E9AE929DCE61076CC3D9AE8026E42D776EBA88CBD20  daolibai.bin
-395CFA32F0BD7017F2B375B1347D914FC8DFB1279353A5DC2FE09F199A3D9F6D  daolibai.elf
-AE4C74B92A0B49AAB537934A3AAF4DFAE30BCD8FAEE1B0F04DF86C750DE9F773  daolibai.hex
+201F208BE25A9BF71022E6BC9ECC5435C79D150F167C6149E140E907451BEF43  daolibai.bin
+2B6E0FA7D31860D1DCFA24C2E696BDC5EF74FD3059DC442EDDC579FA5C707576  daolibai.elf
+6BA6C689ED9FF552DCE4A0455E7C0F0BD57708A3D8BECB9A68C2019AA570541E  daolibai.hex
 ```
 
 在 PowerShell 中核对：
