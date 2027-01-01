@@ -1,0 +1,2448 @@
+{
+  "schema_version": 1,
+  "model_status": "preliminary_candidate_not_validated_on_independent_physical_experiment",
+  "state_order": [
+    "theta",
+    "theta_dot",
+    "alpha",
+    "alpha_dot"
+  ],
+  "state_units": {
+    "theta": "rad",
+    "theta_dot": "rad/s",
+    "alpha": "rad",
+    "alpha_dot": "rad/s"
+  },
+  "sample_period_s": 0.005,
+  "control_definition": "u[k] = pwm_applied[k] / 100.0",
+  "metric_definitions": {
+    "rmse": "sqrt(mean((prediction - true)^2)) over all evaluated samples",
+    "mae": "mean(abs(prediction - true)) over all evaluated samples",
+    "r2": "1 - SSE/SST, with SST around the mean of the true targets in the evaluated split/horizon; null when SST is zero"
+  },
+  "split_manifest": {
+    "method": "per_experiment_chronological_70_15_15",
+    "method_description": "对每个实验文件内的可用行按原始时间顺序独立执行 70%/15%/15% 划分，然后按子集汇总；不随机打乱。每个文件的三个子集都非空且按时间顺序。",
+    "requested_fractions": {
+      "fit": 0.7,
+      "validation": 0.15,
+      "test": 0.15
+    },
+    "requested_percentages": {
+      "fit": 70,
+      "validation": 15,
+      "test": 15
+    },
+    "remainder_policy": "整数百分比向下取整，剩余行归入留出测试集",
+    "by_experiment": [
+      {
+        "source_id": "PID_balance_01",
+        "n_usable_rows": 6123,
+        "n_data_segments": 1,
+        "splits": {
+          "fit": {
+            "split": "fit",
+            "split_label": "拟合集",
+            "row_start": 0,
+            "row_stop": 4286,
+            "n_rows": 4286,
+            "n_transitions": 4285,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 12201,
+            "frame_seq_last": 16486,
+            "timestamp_ms_first": 61005,
+            "timestamp_ms_last": 82430,
+            "segment_ids_in_order": [
+              0
+            ]
+          },
+          "validation": {
+            "split": "validation",
+            "split_label": "验证集",
+            "row_start": 4286,
+            "row_stop": 5204,
+            "n_rows": 918,
+            "n_transitions": 917,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 16487,
+            "frame_seq_last": 17404,
+            "timestamp_ms_first": 82435,
+            "timestamp_ms_last": 87020,
+            "segment_ids_in_order": [
+              0
+            ]
+          },
+          "test": {
+            "split": "test",
+            "split_label": "留出测试集",
+            "row_start": 5204,
+            "row_stop": 6123,
+            "n_rows": 919,
+            "n_transitions": 918,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 17405,
+            "frame_seq_last": 18323,
+            "timestamp_ms_first": 87025,
+            "timestamp_ms_last": 91615,
+            "segment_ids_in_order": [
+              0
+            ]
+          }
+        }
+      }
+    ],
+    "totals": {
+      "fit": {
+        "n_rows": 4286,
+        "n_transitions": 4285,
+        "n_segments": 1,
+        "actual_fraction": 0.6999836681365343
+      },
+      "validation": {
+        "n_rows": 918,
+        "n_transitions": 917,
+        "n_segments": 1,
+        "actual_fraction": 0.1499265066144047
+      },
+      "test": {
+        "n_rows": 919,
+        "n_transitions": 918,
+        "n_segments": 1,
+        "actual_fraction": 0.15008982524906092
+      }
+    }
+  },
+  "baseline_definitions": {
+    "persistence": "s_hat[k+1] = s[k]; no fitted parameters",
+    "linear_no_pwm": "s_hat[k+1] = A_no_pwm @ s[k] + c_no_pwm; fitted on fit transitions only",
+    "linear_with_pwm": "s_hat[k+1] = Ad @ s[k] + Bd @ u[k] + c; fitted on fit transitions only"
+  },
+  "single_step": {
+    "evaluation": {
+      "method": "one-step-ahead teacher-forced evaluation on valid adjacent transitions within each split",
+      "description": "s[k] 与记录 u[k] 作为输入，预测 s[k+1]；真实 s[k+1] 只作目标，不反馈进模型。每个子集单独统计。",
+      "not_closed_loop": true
+    },
+    "fit": {
+      "n_samples": 4285,
+      "models": {
+        "persistence": {
+          "theta": {
+            "rmse": 0.01207402960979558,
+            "mae": 0.005383699396966102,
+            "r2": 0.9999947358643732
+          },
+          "theta_dot": {
+            "rmse": 0.3088305651657182,
+            "mae": 0.20654998281029346,
+            "r2": 0.9780257090941313
+          },
+          "alpha": {
+            "rmse": 0.012775909882865557,
+            "mae": 0.009791962704861145,
+            "r2": 0.9310146350105254
+          },
+          "alpha_dot": {
+            "rmse": 1.5160435068347413,
+            "mae": 1.1747013962967605,
+            "r2": -0.37102230180258644
+          }
+        },
+        "linear_no_pwm": {
+          "theta": {
+            "rmse": 0.006315696261272062,
+            "mae": 0.004166607049083733,
+            "r2": 0.9999985596598472
+          },
+          "theta_dot": {
+            "rmse": 0.3025603111112925,
+            "mae": 0.20792387535132828,
+            "r2": 0.9789089484419298
+          },
+          "alpha": {
+            "rmse": 0.011660124019893598,
+            "mae": 0.008718835222692336,
+            "r2": 0.9425381470652131
+          },
+          "alpha_dot": {
+            "rmse": 1.2112966689952966,
+            "mae": 0.9279698113020499,
+            "r2": 0.12476991862266729
+          }
+        },
+        "linear_with_pwm": {
+          "theta": {
+            "rmse": 0.006248739663330393,
+            "mae": 0.004401861526044714,
+            "r2": 0.9999985900378328
+          },
+          "theta_dot": {
+            "rmse": 0.3009774090315578,
+            "mae": 0.21289789003233964,
+            "r2": 0.9791290548998323
+          },
+          "alpha": {
+            "rmse": 0.011578187474522602,
+            "mae": 0.00869942843783806,
+            "r2": 0.9433428869099397
+          },
+          "alpha_dot": {
+            "rmse": 1.2063367039852124,
+            "mae": 0.9254134628255278,
+            "r2": 0.13192295188814385
+          }
+        }
+      },
+      "comparison": {
+        "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+          "theta": 1.060161780613929,
+          "theta_dot": 0.5231691076469273,
+          "alpha": 0.7027073231056747,
+          "alpha_dot": 0.4094756583618972
+        },
+        "rmse_reduction_no_pwm_vs_persistence_pct": {
+          "theta": 47.69189354854505,
+          "theta_dot": 2.030321723842685,
+          "alpha": 8.733513880435224,
+          "alpha_dot": 20.101457277813076
+        },
+        "best_model_by_rmse": {
+          "theta": "linear_with_pwm",
+          "theta_dot": "linear_with_pwm",
+          "alpha": "linear_with_pwm",
+          "alpha_dot": "linear_with_pwm"
+        },
+        "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+      }
+    },
+    "validation": {
+      "n_samples": 917,
+      "models": {
+        "persistence": {
+          "theta": {
+            "rmse": 0.016642926900958536,
+            "mae": 0.00911905967284624,
+            "r2": 0.9999330052614535
+          },
+          "theta_dot": {
+            "rmse": 0.3235092607262757,
+            "mae": 0.22127066213207067,
+            "r2": 0.9858849906231746
+          },
+          "alpha": {
+            "rmse": 0.012781027652213742,
+            "mae": 0.009824828334067623,
+            "r2": 0.9506470939505004
+          },
+          "alpha_dot": {
+            "rmse": 1.5153937474098407,
+            "mae": 1.1621934994918652,
+            "r2": -0.46397589177717036
+          }
+        },
+        "linear_no_pwm": {
+          "theta": {
+            "rmse": 0.007070026509256746,
+            "mae": 0.004729542182734596,
+            "r2": 0.9999879100816003
+          },
+          "theta_dot": {
+            "rmse": 0.31979126760300325,
+            "mae": 0.2223576151449973,
+            "r2": 0.9862075652672744
+          },
+          "alpha": {
+            "rmse": 0.011780779847234878,
+            "mae": 0.008933713842732767,
+            "r2": 0.9580695752438527
+          },
+          "alpha_dot": {
+            "rmse": 1.2185713598746497,
+            "mae": 0.9299730181437438,
+            "r2": 0.053359945905847805
+          }
+        },
+        "linear_with_pwm": {
+          "theta": {
+            "rmse": 0.007058477088041001,
+            "mae": 0.004949086286824184,
+            "r2": 0.9999879495489234
+          },
+          "theta_dot": {
+            "rmse": 0.3194858700364962,
+            "mae": 0.22807047405692416,
+            "r2": 0.9862338959719336
+          },
+          "alpha": {
+            "rmse": 0.011614171397873796,
+            "mae": 0.008890300547068377,
+            "r2": 0.9592471821617291
+          },
+          "alpha_dot": {
+            "rmse": 1.2078691768110241,
+            "mae": 0.9295791657460255,
+            "r2": 0.06991478527600714
+          }
+        }
+      },
+      "comparison": {
+        "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+          "theta": 0.16335753763615224,
+          "theta_dot": 0.09549903247707707,
+          "alpha": 1.4142395624190123,
+          "alpha_dot": 0.8782565729040668
+        },
+        "rmse_reduction_no_pwm_vs_persistence_pct": {
+          "theta": 57.51933207824428,
+          "theta_dot": 1.149269456746188,
+          "alpha": 7.8260358415359175,
+          "alpha_dot": 19.587146115821664
+        },
+        "best_model_by_rmse": {
+          "theta": "linear_with_pwm",
+          "theta_dot": "linear_with_pwm",
+          "alpha": "linear_with_pwm",
+          "alpha_dot": "linear_with_pwm"
+        },
+        "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+      }
+    },
+    "test": {
+      "n_samples": 918,
+      "models": {
+        "persistence": {
+          "theta": {
+            "rmse": 0.018744242275675803,
+            "mae": 0.011273176968409605,
+            "r2": 0.999957917916216
+          },
+          "theta_dot": {
+            "rmse": 0.36427246831949145,
+            "mae": 0.26868535843976304,
+            "r2": 0.9869021115436898
+          },
+          "alpha": {
+            "rmse": 0.01292976782087888,
+            "mae": 0.009953267348126373,
+            "r2": 0.9691830303156802
+          },
+          "alpha_dot": {
+            "rmse": 1.5171247527072056,
+            "mae": 1.166337555382977,
+            "r2": -0.1905757628576401
+          }
+        },
+        "linear_no_pwm": {
+          "theta": {
+            "rmse": 0.007962359594935343,
+            "mae": 0.006212446227892988,
+            "r2": 0.9999924064469193
+          },
+          "theta_dot": {
+            "rmse": 0.35789094540458166,
+            "mae": 0.2694033122979111,
+            "r2": 0.9873570036555689
+          },
+          "alpha": {
+            "rmse": 0.012543903380721953,
+            "mae": 0.009466500810012745,
+            "r2": 0.970994932609432
+          },
+          "alpha_dot": {
+            "rmse": 1.2810816251429,
+            "mae": 0.9776401942701817,
+            "r2": 0.1510774832303451
+          }
+        },
+        "linear_with_pwm": {
+          "theta": {
+            "rmse": 0.007934138767956078,
+            "mae": 0.006338872381079566,
+            "r2": 0.9999924601788771
+          },
+          "theta_dot": {
+            "rmse": 0.3570126195803689,
+            "mae": 0.2725972373388455,
+            "r2": 0.9874189836745864
+          },
+          "alpha": {
+            "rmse": 0.012296035700963881,
+            "mae": 0.009301136474120215,
+            "r2": 0.9721298882989469
+          },
+          "alpha_dot": {
+            "rmse": 1.2644608399962571,
+            "mae": 0.9697305345942457,
+            "r2": 0.17296247213376115
+          }
+        }
+      },
+      "comparison": {
+        "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+          "theta": 0.3544279386378859,
+          "theta_dot": 0.24541716841141478,
+          "alpha": 1.976001187469333,
+          "alpha_dot": 1.297402508976655
+        },
+        "rmse_reduction_no_pwm_vs_persistence_pct": {
+          "theta": 57.52103777879563,
+          "theta_dot": 1.751854304100952,
+          "alpha": 2.984310665918047,
+          "alpha_dot": 15.558583903077364
+        },
+        "best_model_by_rmse": {
+          "theta": "linear_with_pwm",
+          "theta_dot": "linear_with_pwm",
+          "alpha": "linear_with_pwm",
+          "alpha_dot": "linear_with_pwm"
+        },
+        "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+      }
+    }
+  },
+  "multi_step": {
+    "evaluation": {
+      "method": "open-loop recursive rollout from true initial state using only recorded pwm controls inside the window",
+      "description": "每个窗口只在起点注入一次真实状态；窗口内部不重新注入真实状态。使用记录中的 PWM（u[k]=pwm_applied/100），所有模型共用同一批窗口；各 horizon 取对应端点指标。",
+      "no_true_state_reinjection_inside_window": true,
+      "not_closed_loop_stability_validation": true,
+      "warning": "这是使用历史 PWM 的离线开环滚动预测，不是真实闭环稳定性验证，也不能证明换用其他控制器后的性能。",
+      "window_selection": "所有可用滑动窗口，长度为最大 horizon（200 步 = 1 s）；窗口不跨实验文件、子集或连续段。"
+    },
+    "horizons_steps": [
+      20,
+      100,
+      200
+    ],
+    "horizons_seconds": [
+      0.1,
+      0.5,
+      1.0
+    ],
+    "window_counts": {
+      "fit": {
+        "n_windows": 4086,
+        "window_steps": 200
+      },
+      "validation": {
+        "n_windows": 718,
+        "window_steps": 200
+      },
+      "test": {
+        "n_windows": 719,
+        "window_steps": 200
+      }
+    },
+    "by_split": {
+      "fit": {
+        "n_windows": 4086,
+        "window_steps": 200,
+        "horizon_steps": [
+          20,
+          100,
+          200
+        ],
+        "horizon_seconds": [
+          0.1,
+          0.5,
+          1.0
+        ],
+        "window_selection": "all sliding windows of length window_steps inside one experiment/one split/one contiguous segment",
+        "endpoint_definition": "horizon h uses predictions[:, h-1, :] and target_states[:, h-1, :] from the same window set",
+        "state_order": [
+          "theta",
+          "theta_dot",
+          "alpha",
+          "alpha_dot"
+        ],
+        "by_horizon": {
+          "20": {
+            "seconds": 0.1,
+            "n_samples": 4086,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 0.2151149164812992,
+                  "mae": 0.109239501564856,
+                  "r2": 0.9982886576538195
+                },
+                "theta_dot": {
+                  "rmse": 1.1101862046665907,
+                  "mae": 0.6271685817389652,
+                  "r2": 0.7269592396212041
+                },
+                "alpha": {
+                  "rmse": 0.047263516291684717,
+                  "mae": 0.026967739631426783,
+                  "r2": 0.09402717714164732
+                },
+                "alpha_dot": {
+                  "rmse": 1.9506208362419433,
+                  "mae": 1.442414141502848,
+                  "r2": -1.2355401523941558
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 0.07024313450541224,
+                  "mae": 0.04669496174597538,
+                  "r2": 0.9998175248998694
+                },
+                "theta_dot": {
+                  "rmse": 1.087310685295019,
+                  "mae": 0.6961766343598488,
+                  "r2": 0.7380953894176043
+                },
+                "alpha": {
+                  "rmse": 0.0417761667517343,
+                  "mae": 0.024028870728406967,
+                  "r2": 0.29218414252748115
+                },
+                "alpha_dot": {
+                  "rmse": 1.3113142224902667,
+                  "mae": 0.977711319934219,
+                  "r2": -0.010299876340539083
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 0.06033768872931412,
+                  "mae": 0.04220309856639888,
+                  "r2": 0.9998653602846304
+                },
+                "theta_dot": {
+                  "rmse": 0.9263511615882476,
+                  "mae": 0.6339752298896499,
+                  "r2": 0.8098978044357382
+                },
+                "alpha": {
+                  "rmse": 0.04564455796532697,
+                  "mae": 0.028197802003846525,
+                  "r2": 0.15503032420145335
+                },
+                "alpha_dot": {
+                  "rmse": 1.3061655690612286,
+                  "mae": 0.9753537133697685,
+                  "r2": -0.002381908140815625
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 14.101656832149056,
+                "theta_dot": 14.80345276502993,
+                "alpha": -9.259804128467763,
+                "alpha_dot": 0.3926330806708197
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 67.34622793509591,
+                "theta_dot": 2.0605119461416534,
+                "alpha": 11.610117000363402,
+                "alpha_dot": 32.77451987969951
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "linear_with_pwm",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "100": {
+            "seconds": 0.5,
+            "n_samples": 4086,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 1.0057533201959528,
+                  "mae": 0.5061786851216327,
+                  "r2": 0.9627726485833639
+                },
+                "theta_dot": {
+                  "rmse": 2.2740808361532507,
+                  "mae": 1.3629661133646356,
+                  "r2": -0.14619579067443889
+                },
+                "alpha": {
+                  "rmse": 0.07204194833300066,
+                  "mae": 0.04379617885330649,
+                  "r2": -1.1062121663747262
+                },
+                "alpha_dot": {
+                  "rmse": 1.9090127401495236,
+                  "mae": 1.426322313278164,
+                  "r2": -1.1327352484886615
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 0.7404325387857761,
+                  "mae": 0.48023392802272674,
+                  "r2": 0.9798232979523732
+                },
+                "theta_dot": {
+                  "rmse": 2.4422841721402135,
+                  "mae": 1.6165343846133235,
+                  "r2": -0.32202419141877026
+                },
+                "alpha": {
+                  "rmse": 0.04742611771848765,
+                  "mae": 0.029349170916324892,
+                  "r2": 0.08721946982747719
+                },
+                "alpha_dot": {
+                  "rmse": 1.311722321333606,
+                  "mae": 0.9859592295824602,
+                  "r2": -0.006938882066586327
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 0.6373339146965313,
+                  "mae": 0.41376417958790135,
+                  "r2": 0.985050961933052
+                },
+                "theta_dot": {
+                  "rmse": 2.5075503512269584,
+                  "mae": 1.7208416783034053,
+                  "r2": -0.3936263114236487
+                },
+                "alpha": {
+                  "rmse": 0.07783246295332363,
+                  "mae": 0.06007376321766606,
+                  "r2": -1.4584012338897416
+                },
+                "alpha_dot": {
+                  "rmse": 1.2994693652488774,
+                  "mae": 0.9765855053192846,
+                  "r2": 0.011785130529587629
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 13.924107692284107,
+                "theta_dot": -2.672341729568308,
+                "alpha": -64.11308093005256,
+                "alpha_dot": 0.9341120361717468
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 26.380303806353204,
+                "theta_dot": -7.39654164059925,
+                "alpha": 34.168746381942455,
+                "alpha_dot": 31.287922089463624
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "persistence",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "200": {
+            "seconds": 1.0,
+            "n_samples": 4086,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 1.7893669057971044,
+                  "mae": 0.8982106665281419,
+                  "r2": 0.881836754360288
+                },
+                "theta_dot": {
+                  "rmse": 3.082918924651999,
+                  "mae": 1.9380912636034704,
+                  "r2": -1.1043437491085424
+                },
+                "alpha": {
+                  "rmse": 0.0762871493571937,
+                  "mae": 0.0489483231226555,
+                  "r2": -1.3787686373906478
+                },
+                "alpha_dot": {
+                  "rmse": 1.8539780303332074,
+                  "mae": 1.3992557696498256,
+                  "r2": -1.0215783839219643
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 1.5565266989174409,
+                  "mae": 1.0609737788467217,
+                  "r2": 0.9105878045666956
+                },
+                "theta_dot": {
+                  "rmse": 2.2284823531515343,
+                  "mae": 1.4059896919497152,
+                  "r2": -0.09953960105230708
+                },
+                "alpha": {
+                  "rmse": 0.05278436358955814,
+                  "mae": 0.03272145318894593,
+                  "r2": -0.13883291237172402
+                },
+                "alpha_dot": {
+                  "rmse": 1.3056102277795505,
+                  "mae": 0.9793401152127797,
+                  "r2": -0.0025556882429744743
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 1.904924826531857,
+                  "mae": 1.319599797539934,
+                  "r2": 0.8660818955109144
+                },
+                "theta_dot": {
+                  "rmse": 3.421039809661095,
+                  "mae": 2.5032816673670952,
+                  "r2": -1.591246525537573
+                },
+                "alpha": {
+                  "rmse": 0.08330454130859159,
+                  "mae": 0.0644277232230297,
+                  "r2": -1.8365261075653234
+                },
+                "alpha_dot": {
+                  "rmse": 1.307468949732301,
+                  "mae": 0.9848943280313678,
+                  "r2": -0.005412281559861842
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": -22.38304860795037,
+                "theta_dot": -53.51433251526709,
+                "alpha": -57.82049009125685,
+                "alpha_dot": -0.1423642303960604
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 13.012435075518558,
+                "theta_dot": 27.71518137139833,
+                "alpha": 30.80831564119692,
+                "alpha_dot": 29.577901872715348
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_no_pwm",
+                "theta_dot": "linear_no_pwm",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_no_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          }
+        }
+      },
+      "validation": {
+        "n_windows": 718,
+        "window_steps": 200,
+        "horizon_steps": [
+          20,
+          100,
+          200
+        ],
+        "horizon_seconds": [
+          0.1,
+          0.5,
+          1.0
+        ],
+        "window_selection": "all sliding windows of length window_steps inside one experiment/one split/one contiguous segment",
+        "endpoint_definition": "horizon h uses predictions[:, h-1, :] and target_states[:, h-1, :] from the same window set",
+        "state_order": [
+          "theta",
+          "theta_dot",
+          "alpha",
+          "alpha_dot"
+        ],
+        "by_horizon": {
+          "20": {
+            "seconds": 0.1,
+            "n_samples": 718,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 0.15370656706131208,
+                  "mae": 0.0753911197771586,
+                  "r2": 0.7458387455467808
+                },
+                "theta_dot": {
+                  "rmse": 1.04270972125312,
+                  "mae": 0.6524871393261624,
+                  "r2": 0.6483516701662491
+                },
+                "alpha": {
+                  "rmse": 0.036040500661795975,
+                  "mae": 0.022686177308189424,
+                  "r2": 0.503572860144262
+                },
+                "alpha_dot": {
+                  "rmse": 1.7991345335971274,
+                  "mae": 1.3839074959231177,
+                  "r2": -1.2528690277410228
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 0.05381863178618695,
+                  "mae": 0.03734835469865497,
+                  "r2": 0.9688405484649553
+                },
+                "theta_dot": {
+                  "rmse": 0.7984753628188223,
+                  "mae": 0.5366086741627089,
+                  "r2": 0.7937923585946353
+                },
+                "alpha": {
+                  "rmse": 0.03793751669246939,
+                  "mae": 0.023056096750839247,
+                  "r2": 0.44993794789458086
+                },
+                "alpha_dot": {
+                  "rmse": 1.21701130906246,
+                  "mae": 0.9166083514052633,
+                  "r2": -0.03085573835002564
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 0.05313232393914876,
+                  "mae": 0.0411083637879219,
+                  "r2": 0.9696301866356384
+                },
+                "theta_dot": {
+                  "rmse": 0.7633637929754062,
+                  "mae": 0.5722026736256117,
+                  "r2": 0.8115288726673289
+                },
+                "alpha": {
+                  "rmse": 0.041350245316818655,
+                  "mae": 0.02585817857577717,
+                  "r2": 0.34652336125400085
+                },
+                "alpha_dot": {
+                  "rmse": 1.2251417900422317,
+                  "mae": 0.9298735204294247,
+                  "r2": -0.04467541207210224
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 1.2752235132338203,
+                "theta_dot": 4.397326640043493,
+                "alpha": -8.995656336743547,
+                "alpha_dot": -0.6680694681494109
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 64.98612075259008,
+                "theta_dot": 23.42304415660179,
+                "alpha": -5.2635673640469465,
+                "alpha_dot": 32.35573625340793
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "linear_with_pwm",
+                "alpha": "persistence",
+                "alpha_dot": "linear_no_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "100": {
+            "seconds": 0.5,
+            "n_samples": 718,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 1.099706216400048,
+                  "mae": 0.5354809839832866,
+                  "r2": 0.047329996458781665
+                },
+                "theta_dot": {
+                  "rmse": 2.621496446381746,
+                  "mae": 1.5645450257953282,
+                  "r2": 0.07659756653647254
+                },
+                "alpha": {
+                  "rmse": 0.08328606754769101,
+                  "mae": 0.056020645500682455,
+                  "r2": -1.3511623698331792
+                },
+                "alpha_dot": {
+                  "rmse": 1.6801716949400334,
+                  "mae": 1.2838267959253757,
+                  "r2": -0.8291176430591936
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 0.7556845763470201,
+                  "mae": 0.49036909576240795,
+                  "r2": 0.5501473870328359
+                },
+                "theta_dot": {
+                  "rmse": 3.3493173484490972,
+                  "mae": 2.0979862664465982,
+                  "r2": -0.5073186267796346
+                },
+                "alpha": {
+                  "rmse": 0.056643190305350595,
+                  "mae": 0.033249485957317686,
+                  "r2": -0.08751015432379838
+                },
+                "alpha_dot": {
+                  "rmse": 1.2475218563427368,
+                  "mae": 0.9655054370530746,
+                  "r2": -0.008394891524945436
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 0.6547115352661881,
+                  "mae": 0.42562783961012335,
+                  "r2": 0.6623326135683975
+                },
+                "theta_dot": {
+                  "rmse": 3.298013229883139,
+                  "mae": 1.987575924924975,
+                  "r2": -0.4614947344507576
+                },
+                "alpha": {
+                  "rmse": 0.11462343346394611,
+                  "mae": 0.08083263217097647,
+                  "r2": -3.4533285322574594
+                },
+                "alpha_dot": {
+                  "rmse": 1.2474717127890904,
+                  "mae": 0.9569191077424662,
+                  "r2": -0.008313829238341564
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 13.361797268502661,
+                "theta_dot": 1.5317783664099431,
+                "alpha": -102.36048295662228,
+                "alpha_dot": 0.004019452917114492
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 31.283049502002687,
+                "theta_dot": -27.763566228438254,
+                "alpha": 31.989596851939556,
+                "alpha_dot": 25.750334915190805
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "persistence",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "200": {
+            "seconds": 1.0,
+            "n_samples": 718,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 2.487989044148768,
+                  "mae": 1.3885489156406678,
+                  "r2": -0.26490393336442963
+                },
+                "theta_dot": {
+                  "rmse": 3.462885373413767,
+                  "mae": 2.3435345513704187,
+                  "r2": -0.4525128069468092
+                },
+                "alpha": {
+                  "rmse": 0.09619081150537043,
+                  "mae": 0.06823247809963788,
+                  "r2": -1.2870074185917906
+                },
+                "alpha_dot": {
+                  "rmse": 1.7237016272353871,
+                  "mae": 1.3358677159476324,
+                  "r2": -0.8042665684440058
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 2.5519857273261395,
+                  "mae": 1.7095012171845019,
+                  "r2": -0.3308131946836106
+                },
+                "theta_dot": {
+                  "rmse": 3.876413849454435,
+                  "mae": 2.6108736446081857,
+                  "r2": -0.8201367199987963
+                },
+                "alpha": {
+                  "rmse": 0.06691656564414214,
+                  "mae": 0.04620781257895231,
+                  "r2": -0.10679626084937
+                },
+                "alpha_dot": {
+                  "rmse": 1.2816259688921123,
+                  "mae": 0.9939845167923682,
+                  "r2": 0.002531668409425314
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 2.8538873363274897,
+                  "mae": 1.796529512464236,
+                  "r2": -0.6643101606395809
+                },
+                "theta_dot": {
+                  "rmse": 6.045984967478683,
+                  "mae": 4.166742148424569,
+                  "r2": -3.4276967057766665
+                },
+                "alpha": {
+                  "rmse": 0.1334338573933547,
+                  "mae": 0.09866547952157456,
+                  "r2": -3.400808575823854
+                },
+                "alpha_dot": {
+                  "rmse": 1.309368253853882,
+                  "mae": 1.009741514274323,
+                  "r2": -0.041118426451029366
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": -11.830066515210087,
+                "theta_dot": -55.96851116218131,
+                "alpha": -99.40332578176098,
+                "alpha_dot": -2.164616326068298
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": -2.572225280809752,
+                "theta_dot": -11.941731574932415,
+                "alpha": 30.433515845319466,
+                "alpha_dot": 25.646878285559875
+              },
+              "best_model_by_rmse": {
+                "theta": "persistence",
+                "theta_dot": "persistence",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_no_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          }
+        }
+      },
+      "test": {
+        "n_windows": 719,
+        "window_steps": 200,
+        "horizon_steps": [
+          20,
+          100,
+          200
+        ],
+        "horizon_seconds": [
+          0.1,
+          0.5,
+          1.0
+        ],
+        "window_selection": "all sliding windows of length window_steps inside one experiment/one split/one contiguous segment",
+        "endpoint_definition": "horizon h uses predictions[:, h-1, :] and target_states[:, h-1, :] from the same window set",
+        "state_order": [
+          "theta",
+          "theta_dot",
+          "alpha",
+          "alpha_dot"
+        ],
+        "by_horizon": {
+          "20": {
+            "seconds": 0.1,
+            "n_samples": 719,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 0.36377243371689305,
+                  "mae": 0.22710129437274007,
+                  "r2": 0.9489198337756735
+                },
+                "theta_dot": {
+                  "rmse": 1.4272666633328615,
+                  "mae": 0.913225346858967,
+                  "r2": 0.8250650950129534
+                },
+                "alpha": {
+                  "rmse": 0.057587625487059896,
+                  "mae": 0.03687668391390821,
+                  "r2": 0.3721296666944701
+                },
+                "alpha_dot": {
+                  "rmse": 2.125699371851247,
+                  "mae": 1.6106245565820938,
+                  "r2": -1.2028454380771563
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 0.10052034597380059,
+                  "mae": 0.07374483884590989,
+                  "r2": 0.9960996760479669
+                },
+                "theta_dot": {
+                  "rmse": 1.5624175112653573,
+                  "mae": 1.1343010067579757,
+                  "r2": 0.7903666257090936
+                },
+                "alpha": {
+                  "rmse": 0.055634872893531966,
+                  "mae": 0.035246306756008317,
+                  "r2": 0.4139889296494802
+                },
+                "alpha_dot": {
+                  "rmse": 1.4579414755334195,
+                  "mae": 1.0655540472948664,
+                  "r2": -0.03624039860898054
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 0.09325152930088097,
+                  "mae": 0.06838052057380015,
+                  "r2": 0.9966433608443753
+                },
+                "theta_dot": {
+                  "rmse": 1.411498797751968,
+                  "mae": 1.029929813354679,
+                  "r2": 0.828908964654181
+                },
+                "alpha": {
+                  "rmse": 0.057942618829513674,
+                  "mae": 0.03774917527793136,
+                  "r2": 0.36436491593011844
+                },
+                "alpha_dot": {
+                  "rmse": 1.4497499082395975,
+                  "mae": 1.0548465532777782,
+                  "r2": -0.02462870278833318
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 7.231189469656371,
+                "theta_dot": 9.659307606656599,
+                "alpha": -4.148020505768073,
+                "alpha_dot": 0.5618584443401554
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 72.36724483306207,
+                "theta_dot": -9.469207920606813,
+                "alpha": 3.390923965022172,
+                "alpha_dot": 31.413562292032154
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "linear_with_pwm",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "100": {
+            "seconds": 0.5,
+            "n_samples": 719,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 1.7835669391439677,
+                  "mae": 1.145723107984564,
+                  "r2": 0.49115456420166925
+                },
+                "theta_dot": {
+                  "rmse": 3.62806733017131,
+                  "mae": 2.5665371107104193,
+                  "r2": -0.12016167032059077
+                },
+                "alpha": {
+                  "rmse": 0.11007595702199495,
+                  "mae": 0.0759029613859944,
+                  "r2": -1.1257624216541529
+                },
+                "alpha_dot": {
+                  "rmse": 1.9980835392971166,
+                  "mae": 1.527346339427553,
+                  "r2": -0.9566583302377707
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 1.4800166706007298,
+                  "mae": 0.9802325074916781,
+                  "r2": 0.6496192234636409
+                },
+                "theta_dot": {
+                  "rmse": 4.963904607808211,
+                  "mae": 3.374895504413817,
+                  "r2": -1.0968959726388632
+                },
+                "alpha": {
+                  "rmse": 0.068047025005788,
+                  "mae": 0.04410488702601702,
+                  "r2": 0.18764086029005245
+                },
+                "alpha_dot": {
+                  "rmse": 1.442157051887647,
+                  "mae": 1.091573942395896,
+                  "r2": -0.019325357208550775
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 1.2867789125094231,
+                  "mae": 0.8528229998663459,
+                  "r2": 0.7351408831153946
+                },
+                "theta_dot": {
+                  "rmse": 4.81320699487844,
+                  "mae": 3.354653313890809,
+                  "r2": -0.9715105704847775
+                },
+                "alpha": {
+                  "rmse": 0.11126450281961582,
+                  "mae": 0.08614852867757308,
+                  "r2": -1.1719161207425643
+                },
+                "alpha_dot": {
+                  "rmse": 1.4146913746861185,
+                  "mae": 1.0457025920695078,
+                  "r2": 0.01913074140400217
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": 13.056458209546564,
+                "theta_dot": 3.0358684309268154,
+                "alpha": -63.511193634331235,
+                "alpha_dot": 1.9044858648077554
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": 17.0192809634007,
+                "theta_dot": -36.81952830720552,
+                "alpha": 38.18175481118814,
+                "alpha_dot": 27.822985199359216
+              },
+              "best_model_by_rmse": {
+                "theta": "linear_with_pwm",
+                "theta_dot": "persistence",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          },
+          "200": {
+            "seconds": 1.0,
+            "n_samples": 719,
+            "models": {
+              "persistence": {
+                "theta": {
+                  "rmse": 3.214649287841079,
+                  "mae": 2.2408983192084846,
+                  "r2": -0.03696300543015574
+                },
+                "theta_dot": {
+                  "rmse": 5.254238223053703,
+                  "mae": 4.057195942332287,
+                  "r2": -1.4559026818072396
+                },
+                "alpha": {
+                  "rmse": 0.12125997910333568,
+                  "mae": 0.08838402725507648,
+                  "r2": -1.346429772943929
+                },
+                "alpha_dot": {
+                  "rmse": 2.045981603080959,
+                  "mae": 1.560585072220374,
+                  "r2": -1.090042180787707
+                }
+              },
+              "linear_no_pwm": {
+                "theta": {
+                  "rmse": 3.3689205788043375,
+                  "mae": 2.3587021160616777,
+                  "r2": -0.13887906573319597
+                },
+                "theta_dot": {
+                  "rmse": 4.2666967393354716,
+                  "mae": 3.0094932728047374,
+                  "r2": -0.619478498379763
+                },
+                "alpha": {
+                  "rmse": 0.08639058415690269,
+                  "mae": 0.06436985432315147,
+                  "r2": -0.19098256482460374
+                },
+                "alpha_dot": {
+                  "rmse": 1.4262787841047633,
+                  "mae": 1.0635179272318056,
+                  "r2": -0.015688292751707467
+                }
+              },
+              "linear_with_pwm": {
+                "theta": {
+                  "rmse": 3.8329631293850808,
+                  "mae": 2.7416686541640267,
+                  "r2": -0.4742303501913543
+                },
+                "theta_dot": {
+                  "rmse": 6.323021252123889,
+                  "mae": 4.79095063554241,
+                  "r2": -2.5566482626373173
+                },
+                "alpha": {
+                  "rmse": 0.11400811645062818,
+                  "mae": 0.08811334841524253,
+                  "r2": -1.0741689269861454
+                },
+                "alpha_dot": {
+                  "rmse": 1.4099970350879225,
+                  "mae": 1.0517202292976,
+                  "r2": 0.007368618108837488
+                }
+              }
+            },
+            "comparison": {
+              "rmse_reduction_with_pwm_vs_no_pwm_pct": {
+                "theta": -13.774220547088007,
+                "theta_dot": -48.19476607818827,
+                "alpha": -31.96822033702943,
+                "alpha_dot": 1.1415544561339301
+              },
+              "rmse_reduction_no_pwm_vs_persistence_pct": {
+                "theta": -4.7990084500591115,
+                "theta_dot": 18.7951410232078,
+                "alpha": 28.75589720885395,
+                "alpha_dot": 30.28877767243904
+              },
+              "best_model_by_rmse": {
+                "theta": "persistence",
+                "theta_dot": "linear_no_pwm",
+                "alpha": "linear_no_pwm",
+                "alpha_dot": "linear_with_pwm"
+              },
+              "interpretation": "百分比为正表示前者 RMSE 更低；仅用于离线数值比较，不代表统计显著性、闭环性能或独立实物验证。"
+            }
+          }
+        }
+      }
+    },
+    "test_plot_window": {
+      "window_index": 0,
+      "window_steps": 200,
+      "window_seconds": 1.0,
+      "start_frame_seq": 17405,
+      "start_timestamp_ms": 87025,
+      "selection_rule": "测试集第一个可用完整窗口（按时间顺序固定选择，未按误差挑选或择优）",
+      "n_available_windows": 719
+    }
+  },
+  "input_distribution": {
+    "fit": {
+      "n_rows": 4286,
+      "definition": "u = pwm_applied / 100.0",
+      "u": {
+        "unit": "normalized_full_scale_pwm",
+        "n": 4286,
+        "mean": 0.008322445170321978,
+        "std_ddof0": 0.09105443186107587,
+        "min": -0.8,
+        "max": 0.43,
+        "quantiles": {
+          "p01": -0.19,
+          "p05": -0.13,
+          "p25": -0.05,
+          "p50": 0.0,
+          "p75": 0.07,
+          "p95": 0.15,
+          "p99": 0.26149999999999635
+        }
+      },
+      "pwm_applied": {
+        "unit": "PWM_count",
+        "min": -80,
+        "max": 43,
+        "mean": 0.8322445170321978,
+        "std_ddof0": 9.105443186107586,
+        "unique_values": 71,
+        "zero_count": 332,
+        "nonzero_count": 3954,
+        "abs_ge_20_count": 140,
+        "abs_ge_50_count": 3,
+        "saturation_abs_100_count": 0,
+        "histogram": [
+          {
+            "pwm_applied": -80,
+            "count": 1
+          },
+          {
+            "pwm_applied": -76,
+            "count": 1
+          },
+          {
+            "pwm_applied": -60,
+            "count": 1
+          },
+          {
+            "pwm_applied": -43,
+            "count": 1
+          },
+          {
+            "pwm_applied": -39,
+            "count": 1
+          },
+          {
+            "pwm_applied": -33,
+            "count": 1
+          },
+          {
+            "pwm_applied": -31,
+            "count": 1
+          },
+          {
+            "pwm_applied": -28,
+            "count": 1
+          },
+          {
+            "pwm_applied": -23,
+            "count": 1
+          },
+          {
+            "pwm_applied": -22,
+            "count": 5
+          },
+          {
+            "pwm_applied": -21,
+            "count": 6
+          },
+          {
+            "pwm_applied": -20,
+            "count": 14
+          },
+          {
+            "pwm_applied": -19,
+            "count": 11
+          },
+          {
+            "pwm_applied": -18,
+            "count": 13
+          },
+          {
+            "pwm_applied": -17,
+            "count": 16
+          },
+          {
+            "pwm_applied": -16,
+            "count": 21
+          },
+          {
+            "pwm_applied": -15,
+            "count": 20
+          },
+          {
+            "pwm_applied": -14,
+            "count": 38
+          },
+          {
+            "pwm_applied": -13,
+            "count": 71
+          },
+          {
+            "pwm_applied": -12,
+            "count": 62
+          },
+          {
+            "pwm_applied": -11,
+            "count": 89
+          },
+          {
+            "pwm_applied": -10,
+            "count": 109
+          },
+          {
+            "pwm_applied": -9,
+            "count": 101
+          },
+          {
+            "pwm_applied": -8,
+            "count": 141
+          },
+          {
+            "pwm_applied": -7,
+            "count": 140
+          },
+          {
+            "pwm_applied": -6,
+            "count": 165
+          },
+          {
+            "pwm_applied": -5,
+            "count": 175
+          },
+          {
+            "pwm_applied": -4,
+            "count": 182
+          },
+          {
+            "pwm_applied": -3,
+            "count": 180
+          },
+          {
+            "pwm_applied": -2,
+            "count": 171
+          },
+          {
+            "pwm_applied": -1,
+            "count": 154
+          },
+          {
+            "pwm_applied": 0,
+            "count": 332
+          },
+          {
+            "pwm_applied": 1,
+            "count": 143
+          },
+          {
+            "pwm_applied": 2,
+            "count": 157
+          },
+          {
+            "pwm_applied": 3,
+            "count": 178
+          },
+          {
+            "pwm_applied": 4,
+            "count": 143
+          },
+          {
+            "pwm_applied": 5,
+            "count": 192
+          },
+          {
+            "pwm_applied": 6,
+            "count": 163
+          },
+          {
+            "pwm_applied": 7,
+            "count": 152
+          },
+          {
+            "pwm_applied": 8,
+            "count": 155
+          },
+          {
+            "pwm_applied": 9,
+            "count": 112
+          },
+          {
+            "pwm_applied": 10,
+            "count": 123
+          },
+          {
+            "pwm_applied": 11,
+            "count": 110
+          },
+          {
+            "pwm_applied": 12,
+            "count": 82
+          },
+          {
+            "pwm_applied": 13,
+            "count": 61
+          },
+          {
+            "pwm_applied": 14,
+            "count": 45
+          },
+          {
+            "pwm_applied": 15,
+            "count": 42
+          },
+          {
+            "pwm_applied": 16,
+            "count": 22
+          },
+          {
+            "pwm_applied": 17,
+            "count": 24
+          },
+          {
+            "pwm_applied": 18,
+            "count": 24
+          },
+          {
+            "pwm_applied": 19,
+            "count": 27
+          },
+          {
+            "pwm_applied": 20,
+            "count": 12
+          },
+          {
+            "pwm_applied": 21,
+            "count": 10
+          },
+          {
+            "pwm_applied": 22,
+            "count": 5
+          },
+          {
+            "pwm_applied": 23,
+            "count": 7
+          },
+          {
+            "pwm_applied": 24,
+            "count": 14
+          },
+          {
+            "pwm_applied": 25,
+            "count": 10
+          },
+          {
+            "pwm_applied": 26,
+            "count": 5
+          },
+          {
+            "pwm_applied": 27,
+            "count": 9
+          },
+          {
+            "pwm_applied": 28,
+            "count": 8
+          },
+          {
+            "pwm_applied": 29,
+            "count": 5
+          },
+          {
+            "pwm_applied": 30,
+            "count": 4
+          },
+          {
+            "pwm_applied": 31,
+            "count": 3
+          },
+          {
+            "pwm_applied": 32,
+            "count": 1
+          },
+          {
+            "pwm_applied": 33,
+            "count": 1
+          },
+          {
+            "pwm_applied": 34,
+            "count": 4
+          },
+          {
+            "pwm_applied": 35,
+            "count": 2
+          },
+          {
+            "pwm_applied": 37,
+            "count": 2
+          },
+          {
+            "pwm_applied": 38,
+            "count": 1
+          },
+          {
+            "pwm_applied": 39,
+            "count": 2
+          },
+          {
+            "pwm_applied": 43,
+            "count": 1
+          }
+        ]
+      }
+    },
+    "validation": {
+      "n_rows": 918,
+      "definition": "u = pwm_applied / 100.0",
+      "u": {
+        "unit": "normalized_full_scale_pwm",
+        "n": 918,
+        "mean": -0.028289760348583878,
+        "std_ddof0": 0.09766453032388386,
+        "min": -0.31,
+        "max": 0.54,
+        "quantiles": {
+          "p01": -0.25,
+          "p05": -0.2,
+          "p25": -0.0975,
+          "p50": -0.02,
+          "p75": 0.04,
+          "p95": 0.11,
+          "p99": 0.15
+        }
+      },
+      "pwm_applied": {
+        "unit": "PWM_count",
+        "min": -31,
+        "max": 54,
+        "mean": -2.8289760348583877,
+        "std_ddof0": 9.766453032388387,
+        "unique_values": 52,
+        "zero_count": 56,
+        "nonzero_count": 862,
+        "abs_ge_20_count": 56,
+        "abs_ge_50_count": 1,
+        "saturation_abs_100_count": 0,
+        "histogram": [
+          {
+            "pwm_applied": -31,
+            "count": 2
+          },
+          {
+            "pwm_applied": -29,
+            "count": 1
+          },
+          {
+            "pwm_applied": -28,
+            "count": 1
+          },
+          {
+            "pwm_applied": -27,
+            "count": 2
+          },
+          {
+            "pwm_applied": -26,
+            "count": 3
+          },
+          {
+            "pwm_applied": -25,
+            "count": 4
+          },
+          {
+            "pwm_applied": -24,
+            "count": 6
+          },
+          {
+            "pwm_applied": -23,
+            "count": 6
+          },
+          {
+            "pwm_applied": -22,
+            "count": 8
+          },
+          {
+            "pwm_applied": -21,
+            "count": 8
+          },
+          {
+            "pwm_applied": -20,
+            "count": 12
+          },
+          {
+            "pwm_applied": -19,
+            "count": 10
+          },
+          {
+            "pwm_applied": -18,
+            "count": 15
+          },
+          {
+            "pwm_applied": -17,
+            "count": 15
+          },
+          {
+            "pwm_applied": -16,
+            "count": 16
+          },
+          {
+            "pwm_applied": -15,
+            "count": 16
+          },
+          {
+            "pwm_applied": -14,
+            "count": 20
+          },
+          {
+            "pwm_applied": -13,
+            "count": 20
+          },
+          {
+            "pwm_applied": -12,
+            "count": 18
+          },
+          {
+            "pwm_applied": -11,
+            "count": 24
+          },
+          {
+            "pwm_applied": -10,
+            "count": 23
+          },
+          {
+            "pwm_applied": -9,
+            "count": 23
+          },
+          {
+            "pwm_applied": -8,
+            "count": 24
+          },
+          {
+            "pwm_applied": -7,
+            "count": 30
+          },
+          {
+            "pwm_applied": -6,
+            "count": 32
+          },
+          {
+            "pwm_applied": -5,
+            "count": 46
+          },
+          {
+            "pwm_applied": -4,
+            "count": 20
+          },
+          {
+            "pwm_applied": -3,
+            "count": 27
+          },
+          {
+            "pwm_applied": -2,
+            "count": 31
+          },
+          {
+            "pwm_applied": -1,
+            "count": 35
+          },
+          {
+            "pwm_applied": 0,
+            "count": 56
+          },
+          {
+            "pwm_applied": 1,
+            "count": 27
+          },
+          {
+            "pwm_applied": 2,
+            "count": 38
+          },
+          {
+            "pwm_applied": 3,
+            "count": 29
+          },
+          {
+            "pwm_applied": 4,
+            "count": 42
+          },
+          {
+            "pwm_applied": 5,
+            "count": 29
+          },
+          {
+            "pwm_applied": 6,
+            "count": 36
+          },
+          {
+            "pwm_applied": 7,
+            "count": 35
+          },
+          {
+            "pwm_applied": 8,
+            "count": 30
+          },
+          {
+            "pwm_applied": 9,
+            "count": 18
+          },
+          {
+            "pwm_applied": 10,
+            "count": 30
+          },
+          {
+            "pwm_applied": 11,
+            "count": 14
+          },
+          {
+            "pwm_applied": 12,
+            "count": 8
+          },
+          {
+            "pwm_applied": 13,
+            "count": 11
+          },
+          {
+            "pwm_applied": 14,
+            "count": 5
+          },
+          {
+            "pwm_applied": 15,
+            "count": 3
+          },
+          {
+            "pwm_applied": 16,
+            "count": 3
+          },
+          {
+            "pwm_applied": 17,
+            "count": 2
+          },
+          {
+            "pwm_applied": 18,
+            "count": 1
+          },
+          {
+            "pwm_applied": 20,
+            "count": 1
+          },
+          {
+            "pwm_applied": 22,
+            "count": 1
+          },
+          {
+            "pwm_applied": 54,
+            "count": 1
+          }
+        ]
+      }
+    },
+    "test": {
+      "n_rows": 919,
+      "definition": "u = pwm_applied / 100.0",
+      "u": {
+        "unit": "normalized_full_scale_pwm",
+        "n": 919,
+        "mean": -0.015310119695321003,
+        "std_ddof0": 0.10844276415105462,
+        "min": -0.38,
+        "max": 0.55,
+        "quantiles": {
+          "p01": -0.2782,
+          "p05": -0.21,
+          "p25": -0.09,
+          "p50": 0.0,
+          "p75": 0.07,
+          "p95": 0.13,
+          "p99": 0.18
+        }
+      },
+      "pwm_applied": {
+        "unit": "PWM_count",
+        "min": -38,
+        "max": 55,
+        "mean": -1.5310119695321,
+        "std_ddof0": 10.844276415105462,
+        "unique_values": 60,
+        "zero_count": 50,
+        "nonzero_count": 869,
+        "abs_ge_20_count": 67,
+        "abs_ge_50_count": 1,
+        "saturation_abs_100_count": 0,
+        "histogram": [
+          {
+            "pwm_applied": -38,
+            "count": 1
+          },
+          {
+            "pwm_applied": -35,
+            "count": 1
+          },
+          {
+            "pwm_applied": -34,
+            "count": 2
+          },
+          {
+            "pwm_applied": -33,
+            "count": 1
+          },
+          {
+            "pwm_applied": -32,
+            "count": 1
+          },
+          {
+            "pwm_applied": -31,
+            "count": 1
+          },
+          {
+            "pwm_applied": -30,
+            "count": 1
+          },
+          {
+            "pwm_applied": -29,
+            "count": 1
+          },
+          {
+            "pwm_applied": -28,
+            "count": 1
+          },
+          {
+            "pwm_applied": -27,
+            "count": 4
+          },
+          {
+            "pwm_applied": -26,
+            "count": 6
+          },
+          {
+            "pwm_applied": -25,
+            "count": 4
+          },
+          {
+            "pwm_applied": -24,
+            "count": 5
+          },
+          {
+            "pwm_applied": -23,
+            "count": 10
+          },
+          {
+            "pwm_applied": -22,
+            "count": 5
+          },
+          {
+            "pwm_applied": -21,
+            "count": 13
+          },
+          {
+            "pwm_applied": -20,
+            "count": 4
+          },
+          {
+            "pwm_applied": -19,
+            "count": 8
+          },
+          {
+            "pwm_applied": -18,
+            "count": 8
+          },
+          {
+            "pwm_applied": -17,
+            "count": 12
+          },
+          {
+            "pwm_applied": -16,
+            "count": 8
+          },
+          {
+            "pwm_applied": -15,
+            "count": 20
+          },
+          {
+            "pwm_applied": -14,
+            "count": 19
+          },
+          {
+            "pwm_applied": -13,
+            "count": 21
+          },
+          {
+            "pwm_applied": -12,
+            "count": 14
+          },
+          {
+            "pwm_applied": -11,
+            "count": 24
+          },
+          {
+            "pwm_applied": -10,
+            "count": 18
+          },
+          {
+            "pwm_applied": -9,
+            "count": 25
+          },
+          {
+            "pwm_applied": -8,
+            "count": 22
+          },
+          {
+            "pwm_applied": -7,
+            "count": 28
+          },
+          {
+            "pwm_applied": -6,
+            "count": 24
+          },
+          {
+            "pwm_applied": -5,
+            "count": 21
+          },
+          {
+            "pwm_applied": -4,
+            "count": 23
+          },
+          {
+            "pwm_applied": -3,
+            "count": 14
+          },
+          {
+            "pwm_applied": -2,
+            "count": 26
+          },
+          {
+            "pwm_applied": -1,
+            "count": 33
+          },
+          {
+            "pwm_applied": 0,
+            "count": 50
+          },
+          {
+            "pwm_applied": 1,
+            "count": 40
+          },
+          {
+            "pwm_applied": 2,
+            "count": 37
+          },
+          {
+            "pwm_applied": 3,
+            "count": 31
+          },
+          {
+            "pwm_applied": 4,
+            "count": 37
+          },
+          {
+            "pwm_applied": 5,
+            "count": 33
+          },
+          {
+            "pwm_applied": 6,
+            "count": 31
+          },
+          {
+            "pwm_applied": 7,
+            "count": 41
+          },
+          {
+            "pwm_applied": 8,
+            "count": 31
+          },
+          {
+            "pwm_applied": 9,
+            "count": 30
+          },
+          {
+            "pwm_applied": 10,
+            "count": 28
+          },
+          {
+            "pwm_applied": 11,
+            "count": 21
+          },
+          {
+            "pwm_applied": 12,
+            "count": 24
+          },
+          {
+            "pwm_applied": 13,
+            "count": 12
+          },
+          {
+            "pwm_applied": 14,
+            "count": 12
+          },
+          {
+            "pwm_applied": 15,
+            "count": 10
+          },
+          {
+            "pwm_applied": 16,
+            "count": 6
+          },
+          {
+            "pwm_applied": 17,
+            "count": 4
+          },
+          {
+            "pwm_applied": 18,
+            "count": 4
+          },
+          {
+            "pwm_applied": 19,
+            "count": 2
+          },
+          {
+            "pwm_applied": 20,
+            "count": 3
+          },
+          {
+            "pwm_applied": 28,
+            "count": 1
+          },
+          {
+            "pwm_applied": 37,
+            "count": 1
+          },
+          {
+            "pwm_applied": 55,
+            "count": 1
+          }
+        ]
+      }
+    }
+  },
+  "state_distribution": {
+    "fit": {
+      "n_rows": 4286,
+      "states": {
+        "theta": {
+          "unit": "rad",
+          "n": 4286,
+          "mean": 6.623267464281382,
+          "std_ddof0": 5.262669774966726,
+          "min": 0.184799582,
+          "max": 13.8907681,
+          "quantiles": {
+            "p01": 0.246399432,
+            "p05": 0.338799208,
+            "p25": 0.52359879,
+            "p50": 6.68358469,
+            "p75": 12.766571,
+            "p95": 13.2131691,
+            "p99": 13.831478299999993
+          }
+        },
+        "theta_dot": {
+          "unit": "rad/s",
+          "n": 4286,
+          "mean": 0.5740307743850929,
+          "std_ddof0": 2.083112115867356,
+          "min": -5.1973052,
+          "max": 9.7252655,
+          "quantiles": {
+            "p01": -2.047187616,
+            "p05": -1.364651115,
+            "p25": -0.181856066,
+            "p50": 2.62633859e-10,
+            "p75": 0.5488265302499999,
+            "p95": 6.2683414175,
+            "p99": 8.234591102999987
+          }
+        },
+        "alpha": {
+          "unit": "rad",
+          "n": 4286,
+          "mean": 0.01556897891363976,
+          "std_ddof0": 0.04863712957347423,
+          "min": -0.339199573,
+          "max": 0.177405626,
+          "quantiles": {
+            "p01": -0.20337781594999998,
+            "p05": -0.0326426364,
+            "p25": -0.00283849007,
+            "p50": 0.0184501857,
+            "p75": 0.0354811251,
+            "p95": 0.0865739435,
+            "p99": 0.126312807
+          }
+        },
+        "alpha_dot": {
+          "unit": "rad/s",
+          "n": 4286,
+          "mean": -0.02690133948423566,
+          "std_ddof0": 1.2946258747123325,
+          "min": -9.60232925,
+          "max": 6.06326246,
+          "quantiles": {
+            "p01": -2.702968788,
+            "p05": -1.721263085,
+            "p25": -0.8212965725,
+            "p50": -0.2060482575,
+            "p75": 0.69907492375,
+            "p95": 2.2569029375,
+            "p99": 3.4085311694999896
+          }
+        }
+      }
+    },
+    "validation": {
+      "n_rows": 918,
+      "states": {
+        "theta": {
+          "unit": "rad",
+          "n": 918,
+          "mean": 11.969429516089324,
+          "std_ddof0": 2.03242000365384,
+          "min": 6.08298588,
+          "max": 13.1669693,
+          "quantiles": {
+            "p01": 6.1934038698,
+            "p05": 6.77598429,
+            "p25": 12.616420775,
+            "p50": 12.94367025,
+            "p75": 13.0283699,
+            "p95": 13.1515694,
+            "p99": 13.1669693
+          }
+        },
+        "theta_dot": {
+          "unit": "rad/s",
+          "n": 918,
+          "mean": -1.4610094682685388,
+          "std_ddof0": 2.7217441955720374,
+          "min": -8.84011364,
+          "max": 3.98774147,
+          "quantiles": {
+            "p01": -8.5085479382,
+            "p05": -7.4107380185,
+            "p25": -2.6314578075,
+            "p50": -0.010971143400000001,
+            "p75": 0.060228067425000004,
+            "p95": 1.0307406529999998,
+            "p99": 1.4646661554000022
+          }
+        },
+        "alpha": {
+          "unit": "rad",
+          "n": 918,
+          "mean": 0.017915262968485838,
+          "std_ddof0": 0.05750148551633617,
+          "min": -0.113539606,
+          "max": 0.211467505,
+          "quantiles": {
+            "p01": -0.0979279056,
+            "p05": -0.0752199888,
+            "p25": -0.00851546973,
+            "p50": 0.0184501857,
+            "p75": 0.0326426364,
+            "p95": 0.157536194,
+            "p99": 0.2024694983600001
+          }
+        },
+        "alpha_dot": {
+          "unit": "rad/s",
+          "n": 918,
+          "mean": 0.018988777559346404,
+          "std_ddof0": 1.2518934133164474,
+          "min": -3.45840454,
+          "max": 5.07609463,
+          "quantiles": {
+            "p01": -2.3573603747000003,
+            "p05": -1.7236077644999999,
+            "p25": -0.83249372225,
+            "p50": -0.183312193,
+            "p75": 0.6616919935,
+            "p95": 2.3960244649999995,
+            "p99": 3.5884984958000015
+          }
+        }
+      }
+    },
+    "test": {
+      "n_rows": 919,
+      "states": {
+        "theta": {
+          "unit": "rad",
+          "n": 919,
+          "mean": 4.591753294536561,
+          "std_ddof0": 2.8883154466816454,
+          "min": -0.800798178,
+          "max": 6.96078396,
+          "quantiles": {
+            "p01": -0.800798178,
+            "p05": -0.769998252,
+            "p25": 2.10209513,
+            "p50": 6.05218601,
+            "p75": 6.77598429,
+            "p95": 6.91458416,
+            "p99": 6.92998409
+          }
+        },
+        "theta_dot": {
+          "unit": "rad/s",
+          "n": 919,
+          "mean": -1.4210289932555953,
+          "std_ddof0": 3.1817278690603277,
+          "min": -9.75439262,
+          "max": 4.11622,
+          "quantiles": {
+            "p01": -9.011558494,
+            "p05": -8.285099791,
+            "p25": -2.8419526800000003,
+            "p50": -0.000153765519,
+            "p75": 0.7753594515,
+            "p95": 1.8342409759999998,
+            "p99": 2.192697328599998
+          }
+        },
+        "alpha": {
+          "unit": "rad",
+          "n": 919,
+          "mean": 0.0019659399691077245,
+          "std_ddof0": 0.07362128606543508,
+          "min": -0.136247516,
+          "max": 0.310814649,
+          "quantiles": {
+            "p01": -0.12128868298,
+            "p05": -0.0979279056,
+            "p25": -0.0532216877,
+            "p50": 0.00283849007,
+            "p75": 0.0340618789,
+            "p95": 0.15767811859999986,
+            "p99": 0.261141092
+          }
+        },
+        "alpha_dot": {
+          "unit": "rad/s",
+          "n": 919,
+          "mean": 0.03628574473441023,
+          "std_ddof0": 1.389679174357163,
+          "min": -4.47727203,
+          "max": 6.91119766,
+          "quantiles": {
+            "p01": -2.6923664574,
+            "p05": -1.8377075669999998,
+            "p25": -0.8670826254999999,
+            "p50": -0.130153358,
+            "p75": 0.7847273945,
+            "p95": 2.6244014759999974,
+            "p99": 4.398981829199973
+          }
+        }
+      }
+    }
+  },
+  "split_row_counts": {
+    "fit": {
+      "n_rows": 4286,
+      "n_transitions": 4285
+    },
+    "validation": {
+      "n_rows": 918,
+      "n_transitions": 917
+    },
+    "test": {
+      "n_rows": 919,
+      "n_transitions": 918
+    }
+  },
+  "global_notes": [
+    "仅使用拟合集转移估计参数与标准化统计量；验证/测试集未参与拟合。",
+    "单步指标使用真实当前状态；多步指标只使用窗口初始真实状态与记录输入。",
+    "R² 围绕各被评估目标均值计算；alpha_dot 目标噪声较大时 R² 可能为负或很小，这不与 RMSE 的大小矛盾。",
+    "离线滚动结果不得解释为真实闭环稳定性验证。"
+  ],
+  "quality_totals_reference": {
+    "raw_rows": 6123,
+    "usable_rows": 6123,
+    "rejected_rows": 0
+  }
+}

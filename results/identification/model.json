@@ -1,0 +1,427 @@
+{
+  "schema_version": 1,
+  "model_type": "discrete_affine_linear_state_space",
+  "status": "preliminary_candidate_not_validated_on_independent_physical_experiment",
+  "status_note": "初步候选模型：仅完成离线辨识与验证；尚未通过独立实物实验验证。不用于实物控制，不推进强化学习。",
+  "equation": "s[k+1] = Ad @ s[k] + Bd @ u[k] + c",
+  "state_order": [
+    "theta",
+    "theta_dot",
+    "alpha",
+    "alpha_dot"
+  ],
+  "state_columns": [
+    "theta_rad",
+    "theta_dot_rad_s",
+    "alpha_rad",
+    "alpha_dot_rad_s"
+  ],
+  "state_units": {
+    "theta": "rad",
+    "theta_dot": "rad/s",
+    "alpha": "rad",
+    "alpha_dot": "rad/s"
+  },
+  "control": {
+    "name": "u",
+    "source_column": "pwm_applied",
+    "definition": "u[k] = pwm_applied[k] / 100.0",
+    "unit": "normalized_full_scale_pwm",
+    "unit_description": "u = pwm_applied / 100.0；无量纲归一化 PWM 指令，±1.0 对应 pwm_applied = ±100 的满量程；不是实测电压、电流或转矩。",
+    "nominal_range": [
+      -1.0,
+      1.0
+    ]
+  },
+  "sample_period_s": 0.005,
+  "sample_period_ms": 5,
+  "sample_period_source": "STM32 TIM1 1 ms tick; telemetry 5 ms frame period; verified from consecutive stm32_timestamp_ms (not host time)",
+  "Ad": [
+    [
+      1.0000040588236023,
+      0.0043777150028077505,
+      -0.008434661207206835,
+      -5.386132325879089e-05
+    ],
+    [
+      0.00030492109525750906,
+      0.9778525954384393,
+      -0.8533528096955817,
+      0.003935256423542597
+    ],
+    [
+      2.5193864683154594e-05,
+      0.0005189980523263484,
+      0.9957059372504468,
+      -0.003207596366032731
+    ],
+    [
+      0.0036800290082862996,
+      0.04728504823297354,
+      -0.4505221058925361,
+      0.3411721288161451
+    ]
+  ],
+  "Bd": [
+    [
+      0.01505652145461529
+    ],
+    [
+      0.50738274493816
+    ],
+    [
+      0.02265153140884707
+    ],
+    [
+      1.7975914229548544
+    ]
+  ],
+  "c": [
+    [
+      0.00033139049449977477
+    ],
+    [
+      0.019526315288652073
+    ],
+    [
+      -0.0006804005605575449
+    ],
+    [
+      -0.07742199349027401
+    ]
+  ],
+  "output_dimensions": {
+    "Ad": [
+      4,
+      4
+    ],
+    "Bd": [
+      4,
+      1
+    ],
+    "c": [
+      4,
+      1
+    ]
+  },
+  "coefficient_units": {
+    "Ad": "output state unit per input state unit (same units on diagonal are dimensionless)",
+    "Bd": {
+      "theta": "rad per unit u",
+      "theta_dot": "rad/s per unit u",
+      "alpha": "rad per unit u",
+      "alpha_dot": "rad/s per unit u"
+    },
+    "c": {
+      "theta": "rad",
+      "theta_dot": "rad/s",
+      "alpha": "rad",
+      "alpha_dot": "rad/s"
+    }
+  },
+  "input_alignment": {
+    "formula": "s[k+1] = Ad @ s[k] + Bd @ u[k] + c",
+    "input_index": "u[k] = current frame pwm_applied[k] / 100.0",
+    "state_index": "s[k] = current frame four-dimensional state",
+    "target_index": "s[k+1] = next frame state, 5 ms later",
+    "status": "supported_by_firmware_order_and_frame_flags_not_independently_verified",
+    "independently_verified": false,
+    "independently_verified_note": "尚未通过独立实物同步测量/独立实验验证模型输入对齐；当前依据为固件执行顺序、逐帧 angle_loop_updated 标志和 STM32 时间戳，不是仅凭拟合优度选定对齐。",
+    "firmware_execution_order": [
+      {
+        "step": 1,
+        "function": "Pendulum_Update1ms()",
+        "source": "other/Timer/Timer.c:34-43 ; other/Pendulum/Pendulum.c:177-254",
+        "evidence": "先读取 ADC/编码器/编码器增量并做安全判断；运行时每 5 ms 执行角度内环 PID 并 Motor_SetPWM()，之后执行 50 ms 位置外环。"
+      },
+      {
+        "step": 2,
+        "function": "State_Update1ms()",
+        "source": "other/State/State.c:248-255",
+        "evidence": "在控制之后计算四维状态，但只读取 Pendulum 快照中控制前已经完成的传感器采样；不重新触发 ADC/编码器。"
+      },
+      {
+        "step": 3,
+        "function": "Telemetry_Task1ms() → Telemetry_CaptureSample()",
+        "source": "other/Telemetry/Telemetry.c:190-245,309-368",
+        "evidence": "每 5 ms 在同一临界区读取状态快照与 Motor_GetAppliedPWM()；因此同帧 s 是控制前传感器基础上的估计，u 是控制后实际写入的占空比指令（angle_loop_updated=1 时为本拍新值）。"
+      },
+      {
+        "step": 4,
+        "function": "Motor_SetPWM() / Motor_Stop()",
+        "source": "other/Motor/Motor.c:61-88,97-108",
+        "evidence": "先把限幅后的 PWM 写入方向脚/CCR，再记录 pwm_applied；pwm_applied 是施加在驱动上的有符号指令，不是实测电流或转矩。"
+      }
+    ],
+    "causal_chain": "本拍先采样传感器 → 本拍 PID 计算并更新/保持 PWM → 本拍计算 State 并记录 (s[k], u[k])；u[k] 在随后的 5 ms 区间作用于系统，下一帧得到 s[k+1]。",
+    "evidence_this_dataset": {
+      "usable_frames": 6123,
+      "angle_loop_updated_true_frames": 6123,
+      "angle_loop_updated_fraction": 1.0,
+      "angle_loop_updated_field_present": 6123,
+      "position_loop_updated_true_frames": 612,
+      "stm32_timestamps_regular_all_files": true,
+      "expected_interval_ms": 5
+    },
+    "caveats": [
+      "尚无独立实物同步测量证明控制环与遥测网格始终相位一致，也无帧间隐藏控制/重启的完整事件流。",
+      "输入保持假设依赖每个 5 ms 转移内 PWM 不被其他 1 ms 更新、停机或位置目标变化改变；本次数据 6123/6123 帧带 angle_loop_updated=1，仅为日志层面支持，不是独立实物验证。",
+      "theta_dot 含 10 ms 窗口与 20 Hz 低通，alpha_dot 含 1 ms 差分与 20 Hz 低通；状态存在滤波历史，不保证四维状态具有严格 5 ms 马尔可夫性。",
+      "pwm_applied 到实际电压/转矩/加速度的映射、电机功率级延迟、传感器比例/零位/方向均未在本阶段标定。",
+      "K2/K3 位置目标变化、两帧之间的短暂停机/重启等隐藏操作无法由现有遥测完整重构。"
+    ],
+    "conclusion": "本数据采用当前帧 u[k] 对应下一帧 s[k+1]；该对齐由固件顺序与本次逐帧标志支持，但应视为候选对齐，仍未独立验证。"
+  },
+  "training": {
+    "dataset": "fit",
+    "fit_transition_count": 4285,
+    "method": "ordinary_least_squares_numpy_linalg_lstsq",
+    "regularization": null,
+    "target": "s[k+1] in physical units",
+    "target_standardized": false,
+    "design_matrix_columns": [
+      "theta",
+      "theta_dot",
+      "alpha",
+      "alpha_dot",
+      "u",
+      "intercept"
+    ],
+    "n_samples": 4285,
+    "n_columns": 6,
+    "rank": 6,
+    "full_column_rank": true,
+    "singular_values": [
+      84.41214461827266,
+      75.8175892348951,
+      65.60499392102378,
+      65.45991139621255,
+      56.797915989362046,
+      31.957229470658994
+    ],
+    "condition_number": 2.6414099725313887,
+    "standardization": {
+      "applied": true,
+      "fitted_on": "fit split transitions only",
+      "standardized_columns": [
+        "theta",
+        "theta_dot",
+        "alpha",
+        "alpha_dot",
+        "u"
+      ],
+      "intercept_standardized": false,
+      "target_standardized": false,
+      "fit_mean": [
+        6.621823006093352,
+        0.5743278873520443,
+        0.015573937130452775,
+        -0.026545468868012508,
+        0.008326721120186663
+      ],
+      "fit_scale_ddof0": [
+        5.262434227689107,
+        2.0832643665759636,
+        0.04864172144282965,
+        1.294567304043723,
+        0.09106462576349265
+      ],
+      "fit_std_fallback_note": "零方差特征以 1 作为缩放并在标准化后成为常量列；其不可辨识性会反映在秩与条件数中。",
+      "restored_to_physical_units": true
+    },
+    "raw_physical_design_matrix": {
+      "columns": [
+        "theta",
+        "theta_dot",
+        "alpha",
+        "alpha_dot",
+        "u",
+        "intercept"
+      ],
+      "rank": 6,
+      "full_column_rank": true,
+      "singular_values": [
+        556.9312278180658,
+        139.74774747630536,
+        82.24305304152213,
+        39.86726885655397,
+        4.52081098501852,
+        2.7184705931878703
+      ],
+      "condition_number": 204.86932218934507
+    },
+    "residual_sum_of_squares": 6624.647473618349
+  },
+  "eigenvalue_analysis": {
+    "eigenvalues": [
+      {
+        "real": 0.9999127595730611,
+        "imag": 0.0,
+        "magnitude": 0.9999127595730611
+      },
+      {
+        "real": 0.9879162277819531,
+        "imag": 0.011945532111332317,
+        "magnitude": 0.9879884457079176
+      },
+      {
+        "real": 0.9879162277819531,
+        "imag": -0.011945532111332317,
+        "magnitude": 0.9879884457079176
+      },
+      {
+        "real": 0.3389895051916637,
+        "imag": 0.0,
+        "magnitude": 0.3389895051916637
+      }
+    ],
+    "spectral_radius": 0.9999127595730611,
+    "matrix_modified_for_stability": false,
+    "note": "特征值只描述拟合得到的离散线性 A 矩阵；系统由固定 PID 闭环数据辨识，倒立摆开环本身可能不稳定。不能仅凭特征值是否大于 1 判定辨识失败或系统稳定，也不能把该谱半径当作物理解释或闭环稳定性证明。"
+  },
+  "baselines": {
+    "persistence": {
+      "equation": "s_hat[k+1] = s[k]",
+      "description": "下一时刻状态等于当前状态；无拟合参数。"
+    },
+    "linear_no_pwm": {
+      "equation": "s_hat[k+1] = A_no_pwm @ s[k] + c_no_pwm",
+      "A": [
+        [
+          1.0000057705028838,
+          0.004801665994081752,
+          -0.01606868444836919,
+          -0.00045697192939887554
+        ],
+        [
+          0.00036260218283966985,
+          0.9921391235927004,
+          -1.1106082241509898,
+          -0.009648981241052566
+        ],
+        [
+          2.7768971897771056e-05,
+          0.0011568040172277969,
+          0.9842210589041364,
+          -0.0038140493626996137
+        ],
+        [
+          0.0038843856391308842,
+          0.0979003691718677,
+          -1.361944757031447,
+          0.29304493222370204
+        ]
+      ],
+      "B": null,
+      "c": [
+        [
+          0.0003101316732481152
+        ],
+        [
+          0.018809924114921772
+        ],
+        [
+          -0.0007123830379568118
+        ],
+        [
+          -0.07996007473608593
+        ]
+      ],
+      "fit_diagnostics": {
+        "method": "ordinary_least_squares_numpy_linalg_lstsq",
+        "regularization": null,
+        "target": "s[k+1] in physical units",
+        "target_standardized": false,
+        "design_matrix_columns": [
+          "theta",
+          "theta_dot",
+          "alpha",
+          "alpha_dot",
+          "intercept"
+        ],
+        "n_samples": 4285,
+        "n_columns": 5,
+        "rank": 5,
+        "full_column_rank": true,
+        "singular_values": [
+          76.26496583110968,
+          66.55715748130247,
+          65.45991139621258,
+          61.652623882908436,
+          55.61253224895821
+        ],
+        "condition_number": 1.3713629418940612,
+        "standardization": {
+          "applied": true,
+          "fitted_on": "fit split transitions only",
+          "standardized_columns": [
+            "theta",
+            "theta_dot",
+            "alpha",
+            "alpha_dot"
+          ],
+          "intercept_standardized": false,
+          "target_standardized": false,
+          "fit_mean": [
+            6.621823006093352,
+            0.5743278873520443,
+            0.015573937130452775,
+            -0.026545468868012508
+          ],
+          "fit_scale_ddof0": [
+            5.262434227689107,
+            2.0832643665759636,
+            0.04864172144282965,
+            1.294567304043723
+          ],
+          "fit_std_fallback_note": "零方差特征以 1 作为缩放并在标准化后成为常量列；其不可辨识性会反映在秩与条件数中。",
+          "restored_to_physical_units": true
+        },
+        "raw_physical_design_matrix": {
+          "columns": [
+            "theta",
+            "theta_dot",
+            "alpha",
+            "alpha_dot",
+            "intercept"
+          ],
+          "rank": 5,
+          "full_column_rank": true,
+          "singular_values": [
+            556.9310942709684,
+            139.71589790283002,
+            82.19228976731404,
+            39.86573842108583,
+            3.0846503747194185
+          ],
+          "condition_number": 180.5491795230204
+        },
+        "residual_sum_of_squares": 6680.13592423789
+      }
+    }
+  },
+  "model_limitations": [
+    "本模型是初步候选模型，尚未通过独立实物实验验证；不得据此宣称实物稳定、可安全控制或可直接用于强化学习训练。",
+    "数据仅有 1 个实验文件、总可用 6123 帧；未见独立外部实验留出；默认按每个文件内部时间切分，各子集仍共享同一批运行记录，测试误差可能因时间相关性而偏乐观，也未包含系统启动/停机/操作的完整事件流。",
+    "theta 为连续旋转横杆角度，本次原始范围约 -0.80..13.89 rad（跨度约 2.34 圈）；以原始 theta 为线性特征的 LTI 模型无法完整表达旋转/周期非线性。",
+    "输入 u 来自固定 PID 的闭环输出，与状态强相关，不是独立宽频激励；回归系数不能自动解释为可干预的因果动力学。",
+    "有效输入幅度有限：拟合集 u 标准差 0.09105，|PWM|≥20 的帧为 140/4286，饱和 |PWM|≥100 的帧为 0；大信号与非线性区域覆盖不足。",
+    "四维状态中的角速度估计带滤波延迟和历史状态，可能造成一步残差自相关，并使长步长滚动误差累积。",
+    "编码器/12 位 ADC 量化、差分噪声及有限采样率构成观测误差下限；本数据 alpha_dot 单步 R² 明显低于其他状态，与角速度测量噪声较大的现象一致。",
+    "pwm_applied 是占空比指令，不是实测电压、电流或转矩；Bd 仅为本数据口径下的经验输入系数。",
+    "初版线性模型在多步开环预测中误差增长，且含 PWM 模型并不在所有步长/状态上优于基准；不应把离线滚动预测当作闭环稳定性验证。",
+    "Ad 特征值接近单位圆不能证明倒立摆开环稳定；倒立摆开环本身可能不稳定，系统又是在 PID 闭环数据上辨识的。"
+  ],
+  "source_data": {
+    "read_only_inputs": true,
+    "files": [
+      {
+        "source_id": "PID_balance_01",
+        "input_path": "data\\raw\\PID_balance_01.csv",
+        "sha256": "8a5da556951e01b979906c95b347e2e6b45f4372ef450b5ab8d73445393de567",
+        "raw_rows": 6123,
+        "usable_rows": 6123
+      }
+    ]
+  }
+}

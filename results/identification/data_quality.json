@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "generated_by": "identification (fourth stage: linear state-space identification)",
+  "inputs": {
+    "n_files": 1,
+    "input_paths": [
+      "data\\raw\\PID_balance_01.csv"
+    ],
+    "raw_rows": 6123,
+    "usable_rows": 6123,
+    "rejected_rows": 0,
+    "usable_fraction": 1.0
+  },
+  "filtering_scope": "row filtering removes invalid/incomplete/non-running/safety-stop frames; sequence gaps, restarts, timestamp anomalies and filtered-row gaps only create segment boundaries and never enter transitions/windows",
+  "row_filter_policy": [
+    "所有必需字段存在、可解析、有限；PWM 在 [-100, 100]",
+    "valid_mask == 0x0F（四维状态全部有效）；若 all_state_valid 存在则必须为 1",
+    "status == 0",
+    "pid_running == 1",
+    "safety_stop_triggered == 0"
+  ],
+  "boundary_policy": "连续段仅包含原始 CSV 中相邻、序号连续、未重启、STM32 时间戳严格递增且间隔为 5 ms 的可用行；任何空档/异常都会切断转移与滚动窗口。",
+  "totals": {
+    "raw_rows": 6123,
+    "usable_rows": 6123,
+    "rejected_rows": 0,
+    "n_segments": 1,
+    "n_segment_boundaries": 0,
+    "rejection_reason_counts": {
+      "missing_value": 0,
+      "malformed_value": 0,
+      "non_finite_value": 0,
+      "pwm_out_of_range": 0,
+      "invalid_state_mask": 0,
+      "inconsistent_all_state_valid": 0,
+      "pid_not_running": 0,
+      "safety_stop_triggered": 0,
+      "nonzero_status": 0
+    },
+    "primary_rejection_reason_counts": {},
+    "segment_break_counts": {
+      "filtered_row_gap": 0,
+      "sequence_gap": 0,
+      "source_restart": 0,
+      "timestamp_non_monotonic": 0,
+      "timestamp_interval_anomaly": 0
+    },
+    "angle_loop_updated_true": 6123,
+    "angle_loop_updated_field_present": 6123,
+    "position_loop_updated_true": 612
+  },
+  "reason_labels": {
+    "rejection": {
+      "missing_value": "必需字段缺失/为空",
+      "malformed_value": "字段无法解析或取值非法",
+      "non_finite_value": "状态为 NaN/Inf",
+      "pwm_out_of_range": "PWM 超出 [-100, 100]",
+      "invalid_state_mask": "valid_mask 不是四通道全有效（0x0F）",
+      "inconsistent_all_state_valid": "all_state_valid 与 valid_mask 不一致",
+      "pid_not_running": "PID 未处于运行态",
+      "safety_stop_triggered": "保护停机事件帧",
+      "nonzero_status": "status 含异常/锁存/未武装标志"
+    },
+    "boundary": {
+      "filtered_row_gap": "相邻可用帧之间存在被过滤行",
+      "sequence_gap": "frame_seq 不连续或 seq_lost_before > 0",
+      "source_restart": "source_restart = 1",
+      "timestamp_non_monotonic": "STM32 时间戳非递增（dt <= 0）",
+      "timestamp_interval_anomaly": "STM32 时间戳间隔不等于 5 ms"
+    }
+  },
+  "files": [
+    {
+      "source_id": "PID_balance_01",
+      "input_path": "data\\raw\\PID_balance_01.csv",
+      "sha256": "8a5da556951e01b979906c95b347e2e6b45f4372ef450b5ab8d73445393de567",
+      "raw_rows": 6123,
+      "usable_rows": 6123,
+      "rejected_rows": 0,
+      "usable_fraction": 1.0,
+      "rejection_reason_counts": {
+        "missing_value": 0,
+        "malformed_value": 0,
+        "non_finite_value": 0,
+        "pwm_out_of_range": 0,
+        "invalid_state_mask": 0,
+        "inconsistent_all_state_valid": 0,
+        "pid_not_running": 0,
+        "safety_stop_triggered": 0,
+        "nonzero_status": 0
+      },
+      "primary_rejection_reason_counts": {},
+      "n_segments": 1,
+      "n_segment_boundaries": 0,
+      "segment_break_counts": {
+        "filtered_row_gap": 0,
+        "sequence_gap": 0,
+        "source_restart": 0,
+        "timestamp_non_monotonic": 0,
+        "timestamp_interval_anomaly": 0
+      },
+      "segment_break_reason_labels": {},
+      "stm32_timing": {
+        "first_ms": 61005,
+        "last_ms": 91615,
+        "span_ms": 30610,
+        "timestamp_mod_period_nonzero_count": 0,
+        "interval_counts_ms": {
+          "5": 6122
+        },
+        "nonincreasing_interval_count": 0,
+        "nonperiodic_interval_count": 0
+      },
+      "sequence": {
+        "first_frame_seq": 12201,
+        "last_frame_seq": 18323,
+        "first_seq_is_one": false,
+        "first_timestamp_is_one_period": false,
+        "seq_lost_before_nonzero_rows": 0,
+        "source_restart_rows": 0
+      },
+      "firmware_alignment_evidence": {
+        "n_usable_frames": 6123,
+        "angle_loop_updated_field_present": 6123,
+        "angle_loop_updated_true": 6123,
+        "position_loop_updated_field_present": 6123,
+        "position_loop_updated_true": 612,
+        "note": "angle_loop_updated=1 表示本帧采集前本拍刚执行角度环并更新 PWM；这是输入对齐的日志证据，不等于独立实物同步验证。"
+      },
+      "host_timing_check": {
+        "available": true,
+        "used_for_sampling_period": false,
+        "host_monotonic_ms": {
+          "n_values": 6123,
+          "n_unique": 5256,
+          "n_duplicate_or_non_increasing_intervals": 867,
+          "n_non_periodic_intervals": 6121,
+          "non_periodic_definition": "abs(interval - 5.0 ms) > 1e-6 ms",
+          "interval_min_ms": 0.0,
+          "interval_max_ms": 42.51600000000326,
+          "interval_mean_ms": 4.994777360339756
+        },
+        "host_time_iso": {
+          "n_values": 6123,
+          "n_unique": 4884,
+          "n_duplicate_rows": 1239
+        },
+        "note": "主机接收时间存在调度/记录抖动与重复；不用于计算采样周期或建段，仅作为诊断记录。"
+      }
+    }
+  ],
+  "notes": [
+    "原始 CSV 只读；data 副本与输入原件 SHA-256 相同。",
+    "采样周期只依据 STM32 timestamp_ms；主机时间仅作诊断，不参与建段或建模。",
+    "被过滤行数量为 0 不代表可以省略分段检查；本工程用合成数据测试覆盖了无效帧、断点、时间戳异常、重启和保护停机路径。"
+  ],
+  "dataset_splits": {
+    "method": "per_experiment_chronological_70_15_15",
+    "method_description": "对每个实验文件内的可用行按原始时间顺序独立执行 70%/15%/15% 划分，然后按子集汇总；不随机打乱。每个文件的三个子集都非空且按时间顺序。",
+    "requested_fractions": {
+      "fit": 0.7,
+      "validation": 0.15,
+      "test": 0.15
+    },
+    "requested_percentages": {
+      "fit": 70,
+      "validation": 15,
+      "test": 15
+    },
+    "remainder_policy": "整数百分比向下取整，剩余行归入留出测试集",
+    "by_experiment": [
+      {
+        "source_id": "PID_balance_01",
+        "n_usable_rows": 6123,
+        "n_data_segments": 1,
+        "splits": {
+          "fit": {
+            "split": "fit",
+            "split_label": "拟合集",
+            "row_start": 0,
+            "row_stop": 4286,
+            "n_rows": 4286,
+            "n_transitions": 4285,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 12201,
+            "frame_seq_last": 16486,
+            "timestamp_ms_first": 61005,
+            "timestamp_ms_last": 82430,
+            "segment_ids_in_order": [
+              0
+            ]
+          },
+          "validation": {
+            "split": "validation",
+            "split_label": "验证集",
+            "row_start": 4286,
+            "row_stop": 5204,
+            "n_rows": 918,
+            "n_transitions": 917,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 16487,
+            "frame_seq_last": 17404,
+            "timestamp_ms_first": 82435,
+            "timestamp_ms_last": 87020,
+            "segment_ids_in_order": [
+              0
+            ]
+          },
+          "test": {
+            "split": "test",
+            "split_label": "留出测试集",
+            "row_start": 5204,
+            "row_stop": 6123,
+            "n_rows": 919,
+            "n_transitions": 918,
+            "n_segments": 1,
+            "n_segment_runs": 1,
+            "frame_seq_first": 17405,
+            "frame_seq_last": 18323,
+            "timestamp_ms_first": 87025,
+            "timestamp_ms_last": 91615,
+            "segment_ids_in_order": [
+              0
+            ]
+          }
+        }
+      }
+    ],
+    "totals": {
+      "fit": {
+        "n_rows": 4286,
+        "n_transitions": 4285,
+        "n_segments": 1,
+        "actual_fraction": 0.6999836681365343
+      },
+      "validation": {
+        "n_rows": 918,
+        "n_transitions": 917,
+        "n_segments": 1,
+        "actual_fraction": 0.1499265066144047
+      },
+      "test": {
+        "n_rows": 919,
+        "n_transitions": 918,
+        "n_segments": 1,
+        "actual_fraction": 0.15008982524906092
+      }
+    }
+  }
+}
